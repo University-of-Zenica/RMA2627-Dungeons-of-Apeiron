@@ -1,0 +1,25 @@
+# Phase Status
+
+| Phase | Title | Status |
+|---|---|---|
+| 0 | Audit and planning | ✅ Done |
+| 1 | Foundation and app shell | ✅ Done |
+| 2 | Basic gameplay and camera | ⏳ Next |
+| 3 | Room templates and seeded generation | ☐ |
+| 4 | Combat and enemies | ☐ |
+| 5 | Progression, bosses, optional rooms, loot, shops | ☐ |
+| 6 | RPG character systems | ☐ |
+| 7 | Firebase auth and persistence | ☐ |
+| 8 | Shop, payments, guilds, leaderboards | ☐ |
+| 9 | Multiplayer (2-player co-op) | ☐ |
+| 10 | Polish and delivery | ☐ |
+
+## Phase 0 audit (2026-12-05)
+- Folder was empty; new Flutter project created (`ba.apeiron.dungeons_of_apeiron`), git initialised.
+- Flutter 3.47.7 stable, Dart 3.13.5, Android SDK 36 (platform 37 installed), `flutter doctor` OK for Android.
+- No Firebase config, no payment API docs, no art assets present.
+
+## Phase 1 delivered
+Landscape lock, medieval dark theme, GoRouter navigation, login/register (local dev auth),
+hero creation (5 classes, avatar, manual country), profile, home menu, Flame `GameWidget` screen.
+Tests: 4 passing (auth repo, class data, full register→hero→home widget flow at 2340×1080 landscape).

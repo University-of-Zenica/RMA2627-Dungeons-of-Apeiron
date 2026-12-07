@@ -4,12 +4,17 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
 import 'components/player.dart';
+import 'generation/dungeon_generator.dart';
+import 'generation/room_blueprint.dart';
 import 'world/test_room.dart';
 
-/// Root Flame game (Phase 2): a walled test room, a joystick-driven player
+/// Root Flame game (Phase 3): the first generated room, a joystick-driven player
 /// and a camera that follows the player, clamped to the room.
 class ApeironGame extends FlameGame {
-  ApeironGame() : super(world: World());
+  ApeironGame({this.seed = 1}) : super(world: World());
+
+  final int seed;
+  late final RoomBlueprint blueprint;
 
   static const tileSize = 32.0;
 
@@ -22,7 +27,8 @@ class ApeironGame extends FlameGame {
 
   @override
   Future<void> onLoad() async {
-    room = TestRoom.build(tileSize: tileSize);
+    blueprint = const DungeonGenerator().generate(seed).rooms.first.blueprint;
+    room = TestRoom.fromBlueprint(blueprint, tileSize: tileSize);
 
     final light = Paint()..color = const Color(0xFF3A332B);
     final dark = Paint()..color = const Color(0xFF302A23);
@@ -72,7 +78,10 @@ class ApeironGame extends FlameGame {
     player = Player(
       room: room,
       joystick: joystick,
-      start: Vector2(room.width / 2, room.height - tileSize * 3),
+      start: Vector2(
+        (blueprint.playerSpawn.x + 0.5) * tileSize,
+        (blueprint.playerSpawn.y + 1) * tileSize,
+      ),
     );
     world.add(player);
 

@@ -1,9 +1,21 @@
 import 'dart:ui';
 
-/// Phase 2 placeholder room: walled rectangle with a few pillars.
-/// Replaced by seeded template generation in Phase 3.
+import '../generation/room_blueprint.dart';
+
+/// Collision layout of the active room, built from a generated [RoomBlueprint]
+/// (or the legacy hard-coded test room).
 class TestRoom {
   TestRoom._(this.cols, this.rows, this.tileSize, this.walls);
+
+  factory TestRoom.fromBlueprint(RoomBlueprint bp, {double tileSize = 32}) {
+    final walls = <Rect>[
+      for (var y = 0; y < RoomBlueprint.rows; y++)
+        for (var x = 0; x < RoomBlueprint.cols; x++)
+          if (bp.isSolid(x, y))
+            Rect.fromLTWH(x * tileSize, y * tileSize, tileSize, tileSize),
+    ];
+    return TestRoom._(RoomBlueprint.cols, RoomBlueprint.rows, tileSize, walls);
+  }
 
   factory TestRoom.build({double tileSize = 32}) {
     const cols = 24, rows = 14;

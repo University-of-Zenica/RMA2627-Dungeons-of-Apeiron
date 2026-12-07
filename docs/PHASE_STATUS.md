@@ -5,8 +5,8 @@
 | 0 | Audit and planning | ✅ Done |
 | 1 | Foundation and app shell | ✅ Done |
 | 2 | Basic gameplay and camera | ✅ Done |
-| 3 | Room templates and seeded generation | ⏳ Next |
-| 4 | Combat and enemies | ☐ |
+| 3 | Room templates and seeded generation | ✅ Done |
+| 4 | Combat and enemies | ⏳ Next |
 | 5 | Progression, bosses, optional rooms, loot, shops | ☐ |
 | 6 | RPG character systems | ☐ |
 | 7 | Firebase auth and persistence | ☐ |
@@ -27,3 +27,7 @@ Tests: 4 passing (auth repo, class data, full register→hero→home widget flow
 ## Phase 2 delivered
 Walled test room, joystick-driven player with wall collision (axis-separated sliding), zoomed follow camera clamped to the room.
 Tests: 7 passing (3 new collision tests).
+
+## Phase 3 delivered
+15 ASCII room templates, `SeededRandom` (mulberry32), `DungeonGenerator` (20 rooms, boss every 5th, ~30% optional side rooms: treasure/shrine/challenge), `RoomBlueprint` data. The game loads the first generated room (seed param, default 1).
+Tests: 13 passing (6 new: determinism, template shape, boss/optional layout, reachability of doors/enemies/boss over 25 seeds, difficulty scaling).

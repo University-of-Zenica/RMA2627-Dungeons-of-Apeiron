@@ -4,8 +4,8 @@
 |---|---|---|
 | 0 | Audit and planning | ✅ Done |
 | 1 | Foundation and app shell | ✅ Done |
-| 2 | Basic gameplay and camera | ⏳ Next |
-| 3 | Room templates and seeded generation | ☐ |
+| 2 | Basic gameplay and camera | ✅ Done |
+| 3 | Room templates and seeded generation | ⏳ Next |
 | 4 | Combat and enemies | ☐ |
 | 5 | Progression, bosses, optional rooms, loot, shops | ☐ |
 | 6 | RPG character systems | ☐ |
@@ -23,3 +23,7 @@
 Landscape lock, medieval dark theme, GoRouter navigation, login/register (local dev auth),
 hero creation (5 classes, avatar, manual country), profile, home menu, Flame `GameWidget` screen.
 Tests: 4 passing (auth repo, class data, full register→hero→home widget flow at 2340×1080 landscape).
+
+## Phase 2 delivered
+Walled test room, joystick-driven player with wall collision (axis-separated sliding), zoomed follow camera clamped to the room.
+Tests: 7 passing (3 new collision tests).

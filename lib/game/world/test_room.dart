@@ -5,16 +5,32 @@ import '../generation/room_blueprint.dart';
 /// Collision layout of the active room, built from a generated [RoomBlueprint]
 /// (or the legacy hard-coded test room).
 class TestRoom {
-  TestRoom._(this.cols, this.rows, this.tileSize, this.walls);
+  TestRoom._(
+    this.cols,
+    this.rows,
+    this.tileSize,
+    this.walls, [
+    this.doors = const [],
+  ]);
 
   factory TestRoom.fromBlueprint(RoomBlueprint bp, {double tileSize = 32}) {
-    final walls = <Rect>[
-      for (var y = 0; y < RoomBlueprint.rows; y++)
-        for (var x = 0; x < RoomBlueprint.cols; x++)
-          if (bp.isSolid(x, y))
-            Rect.fromLTWH(x * tileSize, y * tileSize, tileSize, tileSize),
-    ];
-    return TestRoom._(RoomBlueprint.cols, RoomBlueprint.rows, tileSize, walls);
+    final walls = <Rect>[];
+    final doors = <Rect>[];
+    for (var y = 0; y < RoomBlueprint.rows; y++) {
+      for (var x = 0; x < RoomBlueprint.cols; x++) {
+        if (!bp.isSolid(x, y)) continue;
+        final r = Rect.fromLTWH(x * tileSize, y * tileSize, tileSize, tileSize);
+        walls.add(r);
+        if (bp.grid[y][x] == 'D') doors.add(r);
+      }
+    }
+    return TestRoom._(
+      RoomBlueprint.cols,
+      RoomBlueprint.rows,
+      tileSize,
+      walls,
+      doors,
+    );
   }
 
   factory TestRoom.build({double tileSize = 32}) {
@@ -43,6 +59,17 @@ class TestRoom {
   final int rows;
   final double tileSize;
   final List<Rect> walls;
+
+  /// Door tiles; they are part of [walls] (opaque) until [unlockDoors].
+  final List<Rect> doors;
+
+  bool get doorsLocked => doors.isNotEmpty && walls.contains(doors.first);
+
+  /// Opens every door so the player can leave (room is cleared).
+  void unlockDoors() => walls.removeWhere(doors.contains);
+
+  /// True if a circle at [c] with radius [r] overlaps a wall.
+  bool hitsWall(Offset c, double r) => _hits(c, r);
 
   double get width => cols * tileSize;
   double get height => rows * tileSize;

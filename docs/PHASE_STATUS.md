@@ -6,8 +6,8 @@
 | 1 | Foundation and app shell | ✅ Done |
 | 2 | Basic gameplay and camera | ✅ Done |
 | 3 | Room templates and seeded generation | ✅ Done |
-| 4 | Combat and enemies | ⏳ Next |
-| 5 | Progression, bosses, optional rooms, loot, shops | ☐ |
+| 4 | Combat and enemies | ✅ Done |
+| 5 | Progression, bosses, optional rooms, loot, shops | ⏳ Next |
 | 6 | RPG character systems | ☐ |
 | 7 | Firebase auth and persistence | ☐ |
 | 8 | Shop, payments, guilds, leaderboards | ☐ |
@@ -31,3 +31,7 @@ Tests: 7 passing (3 new collision tests).
 ## Phase 3 delivered
 15 ASCII room templates, `SeededRandom` (mulberry32), `DungeonGenerator` (20 rooms, boss every 5th, ~30% optional side rooms: treasure/shrine/challenge), `RoomBlueprint` data. The game loads the first generated room (seed param, default 1).
 Tests: 13 passing (6 new: determinism, template shape, boss/optional layout, reachability of doors/enemies/boss over 25 seeds, difficulty scaling).
+
+## Phase 4 delivered
+8 data-driven enemy types over 4 behaviours (chase, kite/shoot, telegraphed dash, exploding imp) with poison/slow on-hit effects, difficulty-scaled stats. Player has class-based HP/attack/defence, an ATTACK button (swing radius; larger for archer/mage), hit invulnerability, death callback. HUD (HP, kills), room flow Combat → Cleared → Unlocked (doors opaque until all enemies die). Room Transition/Next is Phase 5.
+Tests: 20 passing (7 new: enemy data, damage math, door unlock, full clear flow, death).

@@ -2,28 +2,111 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
+import '../combat/enemy_types.dart';
 import '../world/test_room.dart';
 
-/// Hero placeholder: a coloured disc moved by the joystick, blocked by walls.
+/// Hero: a coloured disc moved by the joystick, blocked by walls. Has HP,
+/// a melee/ranged swing, brief invulnerability after a hit and status effects.
 class Player extends PositionComponent {
-  Player({required this.room, required this.joystick, required Vector2 start})
-    : super(
-        position: start,
-        size: Vector2.all(radius * 2),
-        anchor: Anchor.center,
-      );
+  Player({
+    required this.room,
+    required this.joystick,
+    required Vector2 start,
+    this.maxHp = 100,
+    this.attackPower = 10,
+    this.defense = 5,
+    this.speed = 110,
+    this.attackRange = 52,
+  }) : hp = maxHp,
+       super(
+         position: start,
+         size: Vector2.all(radius * 2),
+         anchor: Anchor.center,
+       );
 
   static const radius = 11.0;
-  static const speed = 110.0;
+  static const attackCooldown = 0.45;
+  static const invulnerableTime = 0.5;
 
   final TestRoom room;
   final JoystickComponent joystick;
+  final int maxHp;
+  final int attackPower;
+  final int defense;
+  final double speed;
+  final double attackRange;
+
+  int hp;
+  double _cooldown = 0;
+  double _invulnerable = 0;
+  double _swingFlash = 0;
+  double _poison = 0;
+  double _poisonTick = 0;
+  double _slow = 0;
+
+  /// Called when HP reaches 0.
+  void Function()? onDeath;
+
+  bool get isDead => hp <= 0;
+  bool get isPoisoned => _poison > 0;
+  bool get isSlowed => _slow > 0;
+  bool get canAttack => !isDead && _cooldown <= 0;
+
+  /// Applies enemy damage (reduced by defence). Returns true if it landed.
+  bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
+    if (isDead || _invulnerable > 0) return false;
+    _hurt(CombatMath.damageAfterDefense(raw, defense));
+    _invulnerable = invulnerableTime;
+    if (effect == HitEffect.poison) _poison = 3;
+    if (effect == HitEffect.slow) _slow = 2;
+    return true;
+  }
+
+  void heal(int amount) => hp = (hp + amount).clamp(0, maxHp);
+
+  void _hurt(int amount) {
+    if (isDead) return;
+    hp = (hp - amount).clamp(0, maxHp);
+    if (hp == 0) onDeath?.call();
+  }
+
+  /// Swings at every enemy within [attackRange]. [targets] are damaged via
+  /// [hitEnemy]; returns how many were hit.
+  int attack(
+    Iterable<PositionComponent> targets,
+    void Function(PositionComponent) hitEnemy,
+  ) {
+    if (!canAttack) return 0;
+    _cooldown = attackCooldown;
+    _swingFlash = 0.12;
+    var n = 0;
+    for (final t in targets.toList()) {
+      if (t.position.distanceTo(position) <= attackRange) {
+        hitEnemy(t);
+        n++;
+      }
+    }
+    return n;
+  }
 
   @override
   void update(double dt) {
     super.update(dt);
+    if (isDead) return;
+    if (_cooldown > 0) _cooldown -= dt;
+    if (_invulnerable > 0) _invulnerable -= dt;
+    if (_swingFlash > 0) _swingFlash -= dt;
+    if (_slow > 0) _slow -= dt;
+    if (_poison > 0) {
+      _poison -= dt;
+      _poisonTick += dt;
+      if (_poisonTick >= 1) {
+        _poisonTick = 0;
+        _hurt(2);
+      }
+    }
     if (joystick.direction == JoystickDirection.idle) return;
-    final d = joystick.relativeDelta * speed * dt;
+    final d = joystick.relativeDelta * speed * (isSlowed ? 0.5 : 1) * dt;
     final p = room.move(
       Offset(position.x, position.y),
       Offset(d.x, d.y),
@@ -35,7 +118,24 @@ class Player extends PositionComponent {
   @override
   void render(Canvas canvas) {
     final c = Offset(size.x / 2, size.y / 2);
-    canvas.drawCircle(c, radius, Paint()..color = const Color(0xFF8E2F2F));
+    if (_swingFlash > 0) {
+      canvas.drawCircle(
+        c,
+        attackRange,
+        Paint()
+          ..color = const Color(0x55E0C070)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
+    final blink = _invulnerable > 0 && (_invulnerable * 20).floor().isEven;
+    var color = isPoisoned ? const Color(0xFF6E8E2F) : const Color(0xFF8E2F2F);
+    if (isSlowed) color = const Color(0xFF3F5E8E);
+    canvas.drawCircle(
+      c,
+      radius,
+      Paint()..color = blink ? color.withAlpha(110) : color,
+    );
     canvas.drawCircle(
       c,
       radius,

@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 
 import '../apeiron_game.dart';
 import '../combat/enemy_types.dart';
+import '../combat/progression.dart';
 import 'projectile.dart';
 
 enum _DashState { approach, windup, dash, recover }
@@ -31,6 +32,8 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   double _contactCooldown = 0;
   double _shootCooldown = 1.2;
   double _hitFlash = 0;
+  double _burstTimer = 3;
+  bool get isBoss => kBossTypes.contains(type);
 
   // dash
   _DashState _dash = _DashState.approach;
@@ -80,6 +83,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     if (_hitFlash > 0) _hitFlash -= dt;
     if (game.player.isDead || !game.roomActive) return;
 
+    if (isBoss) _updateBurst(dt);
     switch (type.behavior) {
       case EnemyBehavior.chase:
         _step(_toPlayer, type.speed, dt);
@@ -109,6 +113,27 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
         _updateDash(dt);
       case EnemyBehavior.explode:
         _updateExplode(dt);
+    }
+  }
+
+  /// Boss pattern 2: a ring of projectiles every few seconds, with a
+  /// telegraph (the ring on the ground) during the last 0.7 s.
+  void _updateBurst(double dt) {
+    _burstTimer -= dt;
+    if (_burstTimer > 0) return;
+    _burstTimer = 3.5;
+    for (var i = 0; i < 10; i++) {
+      final a = i * math.pi * 2 / 10;
+      game.world.add(
+        Projectile(
+          start: position.clone(),
+          velocity: Vector2(math.cos(a), math.sin(a)) * 120,
+          damage: (damage * 0.6).round(),
+          effect: type.effect,
+          room: game.room,
+          player: game.player,
+        ),
+      );
     }
   }
 
@@ -166,6 +191,16 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     final telegraph =
         (type.behavior == EnemyBehavior.dash && _dash == _DashState.windup) ||
         (type.behavior == EnemyBehavior.explode && _fuse >= 0);
+    if (isBoss && _burstTimer < 0.7) {
+      canvas.drawCircle(
+        c,
+        _radius + 14,
+        Paint()
+          ..color = const Color(0x88C03030)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
     if (telegraph) {
       // Red ground circle warns about the incoming dash / blast.
       canvas.drawCircle(

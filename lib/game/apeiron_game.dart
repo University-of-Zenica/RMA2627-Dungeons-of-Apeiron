@@ -5,16 +5,21 @@ import 'package:flame/input.dart';
 import 'package:flutter/material.dart';
 
 import 'combat/enemy_types.dart';
+import 'combat/progression.dart';
+import 'combat/shop.dart';
 import 'components/enemy.dart';
 import 'components/hud.dart';
+import 'components/pickup.dart';
+import 'components/projectile.dart';
 import 'components/player.dart';
 import 'generation/dungeon_generator.dart';
 import 'generation/room_blueprint.dart';
 import 'generation/seeded_random.dart';
 import 'world/test_room.dart';
 
-/// Room flow: Combat -> Cleared -> Unlocked (Transition/Next arrive in Phase 5).
-enum RoomPhase { combat, cleared, unlocked }
+/// Room flow: Combat -> Cleared -> Unlocked -> Transition -> next room.
+/// [victory] is reached after the last room of the dungeon.
+enum RoomPhase { combat, cleared, unlocked, transition, victory }
 
 /// Root Flame game (Phase 4): the first generated room with enemies, a
 /// joystick-driven player with an attack button, HUD and door unlocking.
@@ -27,6 +32,8 @@ class ApeironGame extends FlameGame {
     this.speed = 110,
     this.attackRange = 52,
     this.onDeath,
+    this.onVictory,
+    this.onShop,
   }) : super(world: World());
 
   final int seed;
@@ -36,19 +43,31 @@ class ApeironGame extends FlameGame {
   final double speed;
   final double attackRange;
   final void Function()? onDeath;
+  final void Function()? onVictory;
+
+  /// Called when the hero meets the merchant (UI pauses the game).
+  final void Function()? onShop;
 
   RoomPhase phase = RoomPhase.combat;
   int kills = 0;
   int xpEarned = 0;
+  int gold = 0;
+  int level = 1;
+  int roomIndex = 0;
+  bool inSideRoom = false;
+  bool _featuresPlaced = false;
+  bool _challengeRewarded = false;
+  late final DungeonPlan plan;
+  Component? _roomRoot;
 
   /// Enemies act only while the room is in combat.
   bool get roomActive => phase == RoomPhase.combat;
   Iterable<Enemy> get enemies => world.children.whereType<Enemy>();
-  late final RoomBlueprint blueprint;
+  late RoomBlueprint blueprint;
 
   static const tileSize = 32.0;
 
-  late final TestRoom room;
+  late TestRoom room;
   late final JoystickComponent joystick;
   late final Player player;
 
@@ -57,46 +76,10 @@ class ApeironGame extends FlameGame {
 
   @override
   Future<void> onLoad() async {
-    blueprint = const DungeonGenerator().generate(seed).rooms.first.blueprint;
+    plan = const DungeonGenerator().generate(seed);
+    blueprint = plan.rooms.first.blueprint;
     room = TestRoom.fromBlueprint(blueprint, tileSize: tileSize);
-
-    final light = Paint()..color = const Color(0xFF3A332B);
-    final dark = Paint()..color = const Color(0xFF302A23);
-    for (var x = 0; x < room.cols; x++) {
-      for (var y = 0; y < room.rows; y++) {
-        world.add(
-          RectangleComponent(
-            position: Vector2(x * tileSize, y * tileSize),
-            size: Vector2.all(tileSize),
-            paint: (x + y).isEven ? light : dark,
-          ),
-        );
-      }
-    }
-    final doorPaint = Paint()..color = const Color(0xFF6B4A2B);
-    final wallPaint = Paint()..color = const Color(0xFF5A5148);
-    final wallEdge = Paint()..color = const Color(0xFF241F1A);
-    final doorRects = room.doors.toList();
-    for (final w in room.walls.where((w) => !doorRects.contains(w))) {
-      world.add(
-        RectangleComponent(
-          position: Vector2(w.left, w.top),
-          size: Vector2(w.width, w.height),
-          paint: wallEdge,
-        ),
-      );
-      world.add(
-        RectangleComponent(
-          position: Vector2(w.left + 1, w.top + 1),
-          size: Vector2(w.width - 2, w.height - 2),
-          paint: wallPaint,
-        ),
-      );
-    }
-
-    for (final d in doorRects) {
-      world.add(_DoorTile(room: room, rect: d, paint: doorPaint));
-    }
+    _buildRoomVisuals();
 
     joystick = JoystickComponent(
       knob: CircleComponent(
@@ -127,18 +110,7 @@ class ApeironGame extends FlameGame {
     player.onDeath = () => onDeath?.call();
     world.add(player);
 
-    final roll = SeededRandom.derived(seed, [blueprint.index, 4242]);
-    var slot = 0;
-    for (final s in blueprint.enemySpawns) {
-      world.add(
-        Enemy(
-          type: CombatMath.pickType(blueprint.index, slot++, roll.nextInt(8)),
-          difficulty: blueprint.difficulty,
-          start: Vector2((s.x + 0.5) * tileSize, (s.y + 0.5) * tileSize),
-        ),
-      );
-    }
-    if (blueprint.enemySpawns.isEmpty) _clearRoom();
+    _spawnEnemies();
 
     camera.viewport.add(
       HudButtonComponent(
@@ -173,30 +145,263 @@ class ApeironGame extends FlameGame {
     camera.setBounds(Rectangle.fromLTWH(0, 0, room.width, room.height));
   }
 
+  void _buildRoomVisuals() {
+    _roomRoot?.removeFromParent();
+    final root = Component(priority: -10);
+    _roomRoot = root;
+    world.add(root);
+    final light = Paint()..color = const Color(0xFF3A332B);
+    final dark = Paint()..color = const Color(0xFF302A23);
+    for (var x = 0; x < room.cols; x++) {
+      for (var y = 0; y < room.rows; y++) {
+        root.add(
+          RectangleComponent(
+            position: Vector2(x * tileSize, y * tileSize),
+            size: Vector2.all(tileSize),
+            paint: (x + y).isEven ? light : dark,
+          ),
+        );
+      }
+    }
+    final doorPaint = Paint()..color = const Color(0xFF6B4A2B);
+    final wallPaint = Paint()..color = const Color(0xFF5A5148);
+    final wallEdge = Paint()..color = const Color(0xFF241F1A);
+    final doorRects = room.doors.toList();
+    for (final w in room.walls.where((w) => !doorRects.contains(w))) {
+      root.add(
+        RectangleComponent(
+          position: Vector2(w.left, w.top),
+          size: Vector2(w.width, w.height),
+          paint: wallEdge,
+        ),
+      );
+      root.add(
+        RectangleComponent(
+          position: Vector2(w.left + 1, w.top + 1),
+          size: Vector2(w.width - 2, w.height - 2),
+          paint: wallPaint,
+        ),
+      );
+    }
+
+    for (final d in doorRects) {
+      root.add(_DoorTile(room: room, rect: d, paint: doorPaint));
+    }
+  }
+
+  void _spawnEnemies() {
+    final bp = blueprint;
+    if (bp.purpose == RoomPurpose.boss && bp.bossSpawn != null) {
+      final b = bp.bossSpawn!;
+      world.add(
+        Enemy(
+          type: bossForRoom(bp.index),
+          difficulty: bp.difficulty,
+          start: Vector2((b.x + 0.5) * tileSize, (b.y + 0.5) * tileSize),
+        ),
+      );
+    }
+    final roll = SeededRandom.derived(seed, [bp.index, 4242]);
+    var slot = 0;
+    for (final s in bp.enemySpawns) {
+      world.add(
+        Enemy(
+          type: CombatMath.pickType(bp.index, slot++, roll.nextInt(8)),
+          difficulty: bp.difficulty,
+          start: Vector2((s.x + 0.5) * tileSize, (s.y + 0.5) * tileSize),
+        ),
+      );
+    }
+    if (enemies.isEmpty) _clearRoom();
+  }
+
   /// Player swing: damages every enemy in range.
   void attack() {
     player.attack(enemies, (e) {
       final enemy = e as Enemy;
       enemy.hurt(player.attackPower);
-      if (enemy.isDead) {
-        kills++;
-        xpEarned += enemy.type.xp;
-      }
+      if (enemy.isDead) _onEnemyKilled(enemy);
     });
+  }
+
+  void _onEnemyKilled(Enemy enemy) {
+    kills++;
+    xpEarned += enemy.type.xp;
+    final drop = LootTable.roll(
+      SeededRandom.derived(seed, [roomIndex, kills, 9001]),
+      boss: enemy.isBoss,
+      room: roomIndex,
+    );
+    if (drop != null) world.add(Pickup(drop: drop, at: enemy.position.clone()));
+    final newLevel = Progression.levelForXp(xpEarned);
+    while (level < newLevel) {
+      level++;
+      player.maxHp += Progression.hpPerLevel;
+      player.attackPower += Progression.attackPerLevel;
+      player.heal(Progression.hpPerLevel);
+    }
+  }
+
+  /// Applies a collected [LootDrop].
+  void collect(LootDrop drop) {
+    switch (drop.kind) {
+      case LootKind.potion:
+        player.heal(drop.amount);
+      case LootKind.gold:
+        gold += drop.amount;
+      case LootKind.blessing:
+        player.heal(player.maxHp);
+        player.attackPower += drop.amount;
+    }
+  }
+
+  /// Buys [item] with gold; returns false if the hero cannot afford it.
+  bool buy(ShopItem item) {
+    if (gold < item.price) return false;
+    gold -= item.price;
+    switch (item.effect) {
+      case ShopEffect.heal:
+        player.heal(item.amount);
+      case ShopEffect.maxHp:
+        player.maxHp += item.amount;
+        player.heal(item.amount);
+      case ShopEffect.attack:
+        player.attackPower += item.amount;
+      case ShopEffect.defense:
+        player.defense += item.amount;
+    }
+    return true;
+  }
+
+  Vector2 _tileCentre(TilePos t) =>
+      Vector2((t.x + 0.5) * tileSize, (t.y + 0.5) * tileSize);
+
+  /// Places what a cleared room offers: portal to its side room (main rooms),
+  /// the merchant (after bosses), and side-room rewards.
+  void _placeFeatures() {
+    if (_featuresPlaced) return;
+    _featuresPlaced = true;
+    final bp = blueprint;
+    if (inSideRoom) {
+      switch (bp.purpose) {
+        case RoomPurpose.treasure:
+          for (var i = 0; i < 3; i++) {
+            world.add(
+              Pickup(
+                drop: LootDrop(LootKind.gold, 20 + bp.index * 2),
+                at: _tileCentre(bp.featureSpot(skip: i * 7)),
+              ),
+            );
+          }
+          world.add(
+            Pickup(
+              drop: const LootDrop(LootKind.potion, 40),
+              at: _tileCentre(bp.featureSpot(skip: 25)),
+            ),
+          );
+        case RoomPurpose.shrine:
+          world.add(
+            Pickup(
+              drop: const LootDrop(LootKind.blessing, 3),
+              at: _tileCentre(bp.featureSpot()),
+            ),
+          );
+        case RoomPurpose.challenge:
+          if (!_challengeRewarded) {
+            _challengeRewarded = true;
+            for (var i = 0; i < 3; i++) {
+              world.add(
+                Pickup(
+                  drop: LootDrop(LootKind.gold, 30 + bp.index * 3),
+                  at: _tileCentre(bp.featureSpot(skip: i * 5)),
+                ),
+              );
+            }
+          }
+        case RoomPurpose.combat:
+        case RoomPurpose.boss:
+          break;
+      }
+      return;
+    }
+    if (bp.purpose == RoomPurpose.boss) {
+      world.add(
+        Trigger(
+          at: _tileCentre(bp.featureSpot()),
+          color: const Color(0xFFC09A3A),
+          onTouch: () => onShop?.call(),
+        ),
+      );
+    }
+    if (plan.rooms[roomIndex].optional != null) {
+      world.add(
+        Trigger(
+          at: _tileCentre(bp.featureSpot(skip: 6)),
+          color: const Color(0xFF3A7AC0),
+          onTouch: _enterSideRoom,
+        ),
+      );
+    }
+  }
+
+  void _enterSideRoom() {
+    inSideRoom = true;
+    _loadBlueprint(plan.rooms[roomIndex].optional!);
   }
 
   @override
   void update(double dt) {
     super.update(dt);
-    if (phase == RoomPhase.combat && !player.isDead && enemies.isEmpty) {
+    if (player.isDead) return;
+    if (phase == RoomPhase.combat && enemies.isEmpty) {
       _clearRoom();
     }
+    // Walking through an unlocked exit door leaves the room.
+    if (phase == RoomPhase.unlocked &&
+        player.position.x > room.width - tileSize * 0.75) {
+      _nextRoom();
+    }
+  }
+
+  /// Transition -> Next: only the new room is kept in the world.
+  void _nextRoom() {
+    phase = RoomPhase.transition;
+    if (!inSideRoom && roomIndex + 1 >= plan.rooms.length) {
+      phase = RoomPhase.victory;
+      onVictory?.call();
+      return;
+    }
+    roomIndex++;
+    inSideRoom = false;
+    _loadBlueprint(plan.rooms[roomIndex].blueprint);
+  }
+
+  void _loadBlueprint(RoomBlueprint bp) {
+    phase = RoomPhase.transition;
+    for (final c in world.children.toList()) {
+      if (c is Enemy || c is Projectile || c is Pickup || c is Trigger) {
+        c.removeFromParent();
+      }
+    }
+    blueprint = bp;
+    room = TestRoom.fromBlueprint(blueprint, tileSize: tileSize);
+    player.room = room;
+    player.position.setValues(
+      (blueprint.playerSpawn.x + 0.5) * tileSize,
+      (blueprint.playerSpawn.y + 1) * tileSize,
+    );
+    _buildRoomVisuals();
+    _featuresPlaced = false;
+    _challengeRewarded = false;
+    phase = RoomPhase.combat;
+    _spawnEnemies();
   }
 
   void _clearRoom() {
     phase = RoomPhase.cleared;
     room.unlockDoors();
     phase = RoomPhase.unlocked;
+    _placeFeatures();
   }
 }
 

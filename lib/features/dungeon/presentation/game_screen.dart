@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../game/apeiron_game.dart';
+import '../../../game/combat/shop.dart';
 import '../../character/domain/character_class.dart';
 
 class GameScreen extends ConsumerStatefulWidget {
@@ -28,6 +29,72 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       speed: (c?.speed ?? 110) * 0.75,
       attackRange: ranged ? 90 : 52,
       onDeath: _onDeath,
+      onVictory: _onVictory,
+      onShop: _onShop,
+    );
+  }
+
+  void _onShop() {
+    if (!mounted) return;
+    _game.pauseEngine();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('Wandering Merchant  -  ${_game.gold} gold'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in kShopItems)
+                  ListTile(
+                    dense: true,
+                    title: Text(item.name),
+                    subtitle: Text(item.description),
+                    trailing: FilledButton(
+                      onPressed: _game.gold >= item.price
+                          ? () => setState(() => _game.buy(item))
+                          : null,
+                      child: Text('${item.price} g'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _game.resumeEngine();
+              },
+              child: const Text('Leave'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _onVictory() {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Dungeon conquered'),
+        content: Text('Enemies slain: ${_game.kills}   Gold: ${_game.gold}'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              context.pop();
+            },
+            child: const Text('Return'),
+          ),
+        ],
+      ),
     );
   }
 

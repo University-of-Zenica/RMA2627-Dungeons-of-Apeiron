@@ -26,7 +26,7 @@ class Hud extends PositionComponent {
     );
     _text(
       canvas,
-      'HP ${p.hp}/${p.maxHp}   Kills ${game.kills}',
+      'HP ${p.hp}/${p.maxHp}   Lv ${game.level}   Gold ${game.gold}   ${game.inSideRoom ? 'Side room' : 'Room ${game.roomIndex + 1}/20'}',
       x + 4,
       y + 16,
       12,
@@ -34,8 +34,10 @@ class Hud extends PositionComponent {
 
     if (p.isDead) {
       _banner(canvas, 'You have fallen');
+    } else if (game.phase == RoomPhase.victory) {
+      _banner(canvas, 'The dungeon is conquered!');
     } else if (game.phase == RoomPhase.unlocked) {
-      _banner(canvas, 'Room cleared — the doors are open');
+      _banner(canvas, 'Room cleared — head through the right door');
     }
   }
 

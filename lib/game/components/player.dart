@@ -28,11 +28,11 @@ class Player extends PositionComponent {
   static const attackCooldown = 0.45;
   static const invulnerableTime = 0.5;
 
-  final TestRoom room;
+  TestRoom room;
   final JoystickComponent joystick;
-  final int maxHp;
-  final int attackPower;
-  final int defense;
+  int maxHp;
+  int attackPower;
+  int defense;
   final double speed;
   final double attackRange;
 

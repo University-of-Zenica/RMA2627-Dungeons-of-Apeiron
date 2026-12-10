@@ -60,4 +60,49 @@ class RoomBlueprint {
       for (var x = 0; x < cols; x++)
         if (grid[y][x] == 'D') TilePos(x, y),
   ];
+
+  /// Floor tiles reachable from the player spawn (door tiles count as walls).
+  Set<TilePos> reachableFloor() {
+    final seen = <TilePos>{playerSpawn};
+    final queue = [playerSpawn];
+    while (queue.isNotEmpty) {
+      final t = queue.removeLast();
+      for (final n in [
+        TilePos(t.x + 1, t.y),
+        TilePos(t.x - 1, t.y),
+        TilePos(t.x, t.y + 1),
+        TilePos(t.x, t.y - 1),
+      ]) {
+        if (!isSolid(n.x, n.y) && seen.add(n)) queue.add(n);
+      }
+    }
+    return seen;
+  }
+
+  /// A reachable floor tile near the room centre that is off the door
+  /// corridor, enemy spawns and decorations. Used for portals, altars, shops.
+  TilePos featureSpot({int skip = 0}) {
+    final taken = {...enemySpawns, ?bossSpawn, ...decorations, playerSpawn};
+    final c = TilePos(cols ~/ 2, rows ~/ 2);
+    final spots =
+        reachableFloor()
+            .where(
+              (t) =>
+                  !taken.contains(t) &&
+                  t.x > 3 &&
+                  t.x < cols - 4 &&
+                  (t.y - 6.5).abs() > 1,
+            )
+            .toList()
+          ..sort((a, b) {
+            final da = (a.x - c.x).abs() + (a.y - c.y).abs();
+            final db = (b.x - c.x).abs() + (b.y - c.y).abs();
+            return da != db
+                ? da.compareTo(db)
+                : a.x != b.x
+                ? a.x - b.x
+                : a.y - b.y;
+          });
+    return spots[skip.clamp(0, spots.length - 1)];
+  }
 }

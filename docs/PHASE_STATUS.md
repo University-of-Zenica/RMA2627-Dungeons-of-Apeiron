@@ -7,7 +7,7 @@
 | 2 | Basic gameplay and camera | ✅ Done |
 | 3 | Room templates and seeded generation | ✅ Done |
 | 4 | Combat and enemies | ✅ Done |
-| 5 | Progression, bosses, optional rooms, loot, shops | ⏳ Next |
+| 5 | Progression, bosses, optional rooms, loot, shops | ✅ Done |
 | 6 | RPG character systems | ☐ |
 | 7 | Firebase auth and persistence | ☐ |
 | 8 | Shop, payments, guilds, leaderboards | ☐ |
@@ -35,3 +35,9 @@ Tests: 13 passing (6 new: determinism, template shape, boss/optional layout, rea
 ## Phase 4 delivered
 8 data-driven enemy types over 4 behaviours (chase, kite/shoot, telegraphed dash, exploding imp) with poison/slow on-hit effects, difficulty-scaled stats. Player has class-based HP/attack/defence, an ATTACK button (swing radius; larger for archer/mage), hit invulnerability, death callback. HUD (HP, kills), room flow Combat → Cleared → Unlocked (doors opaque until all enemies die). Room Transition/Next is Phase 5.
 Tests: 20 passing (7 new: enemy data, damage math, door unlock, full clear flow, death).
+
+## Phase 5 delivered
+Room flow Combat → Cleared → Unlocked → Transition → next room (walk through the right door); only the active room lives in the world. All 20 rooms playable, ending in a victory dialog. XP/levels (+10 HP, +2 attack per level), seeded loot drops (potion/gold pickups), 4 bosses every 5th room (dash + telegraphed projectile ring).
+Optional rooms: after clearing a room that has a side room, a blue portal appears; treasure (gold + potion), shrine (full heal + 3 attack), challenge (extra enemies, gold reward). Leaving a side room continues to the next main room.
+Shop: a merchant marker appears after each boss; a dialog (game paused) sells heal, max HP, attack, defence for dungeon gold.
+Tests: 28 passing (8 new in `test/game/combat/progression_test.dart`).

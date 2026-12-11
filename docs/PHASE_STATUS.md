@@ -8,7 +8,7 @@
 | 3 | Room templates and seeded generation | ✅ Done |
 | 4 | Combat and enemies | ✅ Done |
 | 5 | Progression, bosses, optional rooms, loot, shops | ✅ Done |
-| 6 | RPG character systems | ☐ |
+| 6 | RPG character systems | ✅ Done |
 | 7 | Firebase auth and persistence | ☐ |
 | 8 | Shop, payments, guilds, leaderboards | ☐ |
 | 9 | Multiplayer (2-player co-op) | ☐ |
@@ -41,3 +41,8 @@ Room flow Combat → Cleared → Unlocked → Transition → next room (walk thr
 Optional rooms: after clearing a room that has a side room, a blue portal appears; treasure (gold + potion), shrine (full heal + 3 attack), challenge (extra enemies, gold reward). Leaving a side room continues to the next main room.
 Shop: a merchant marker appears after each boss; a dialog (game paused) sells heal, max HP, attack, defence for dungeon gold.
 Tests: 28 passing (8 new in `test/game/combat/progression_test.dart`).
+
+## Phase 6 delivered
+MP bar with regeneration; one class ability per hero (Whirlwind, Healing Aura, Fireball, Multishot, Shield Wall) on a SKILL button, costing MP with a cooldown. Ability rank +1 every 3 levels (+25% power, -5% cooldown); levels also give +5 max MP.
+12 equipment items (weapon/armor/trinket, 4 tiers) dropped from seeded loot (~8% of kills, bosses always); inventory dialog (backpack button) to equip/unequip, stats update live.
+Tests: 32 passing (4 new in `test/game/combat/rpg_test.dart`). Not persisted until Phase 7.

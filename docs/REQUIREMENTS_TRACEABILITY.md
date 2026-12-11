@@ -8,7 +8,7 @@ Legend: ✅ done · 🟡 partial · ☐ not started
 | Registration & login | 🟡 local dev only | `features/auth/data/auth_repository.dart`, `auth/presentation/*` | `test/features/auth_repository_test.dart`, `test/widget/app_flow_test.dart` |
 | Character creation, avatar, country | 🟡 not persisted | `features/character/presentation/character_select_screen.dart` | `test/widget/app_flow_test.dart` |
 | Five classes, HP/MP/ATK/DEF | 🟡 base stats only | `features/character/domain/character_class.dart` | `test/features/auth_repository_test.dart` |
-| Equipment, inventory, XP/level, ability upgrades | ☐ | Phase 6 | |
+| Equipment, inventory, XP/level, ability upgrades | 🟡 not persisted | `game/combat/equipment.dart`, `abilities.dart`, `progression.dart` | `test/game/combat/rpg_test.dart` |
 | Profile screen | 🟡 | `features/profile/presentation/profile_screen.dart` | |
 
 ## R2 — Single-player dungeon

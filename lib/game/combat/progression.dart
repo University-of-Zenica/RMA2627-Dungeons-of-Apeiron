@@ -19,9 +19,11 @@ class Progression {
 
   static const hpPerLevel = 10;
   static const attackPerLevel = 2;
+  static const mpPerLevel = 5;
 }
 
-enum LootKind { potion, gold, blessing }
+/// [item] drops carry an index into `kEquipment` in [LootDrop.amount].
+enum LootKind { potion, gold, blessing, item }
 
 class LootDrop {
   const LootDrop(this.kind, this.amount);

@@ -4,7 +4,10 @@ import 'package:flame/game.dart';
 import 'package:flame/input.dart';
 import 'package:flutter/material.dart';
 
+import '../features/character/domain/character_class.dart';
+import 'combat/abilities.dart';
 import 'combat/enemy_types.dart';
+import 'combat/equipment.dart';
 import 'combat/progression.dart';
 import 'combat/shop.dart';
 import 'components/enemy.dart';
@@ -27,6 +30,8 @@ class ApeironGame extends FlameGame {
   ApeironGame({
     this.seed = 1,
     this.maxHp = 100,
+    this.maxMp = 50,
+    this.characterClass = CharacterClass.warrior,
     this.attackPower = 10,
     this.defense = 5,
     this.speed = 110,
@@ -38,6 +43,9 @@ class ApeironGame extends FlameGame {
 
   final int seed;
   final int maxHp;
+  final int maxMp;
+  final CharacterClass characterClass;
+  final inventory = Inventory();
   final int attackPower;
   final int defense;
   final double speed;
@@ -98,6 +106,7 @@ class ApeironGame extends FlameGame {
       room: room,
       joystick: joystick,
       maxHp: maxHp,
+      maxMp: maxMp,
       attackPower: attackPower,
       defense: defense,
       speed: speed,
@@ -135,6 +144,31 @@ class ApeironGame extends FlameGame {
         margin: const EdgeInsets.only(right: 56, bottom: 36),
         size: Vector2.all(76),
         onPressed: attack,
+      ),
+    );
+    camera.viewport.add(
+      HudButtonComponent(
+        button:
+            CircleComponent(
+              radius: 30,
+              paint: Paint()..color = const Color(0xAA3A5A8E),
+            )..add(
+              TextComponent(
+                text: 'SKILL',
+                anchor: Anchor.center,
+                position: Vector2.all(30),
+                textRenderer: TextPaint(
+                  style: const TextStyle(
+                    color: Color(0xFFF2E6C9),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+        margin: const EdgeInsets.only(right: 140, bottom: 40),
+        size: Vector2.all(60),
+        onPressed: useAbility,
       ),
     );
     camera.viewport.add(Hud(this));
@@ -224,6 +258,75 @@ class ApeironGame extends FlameGame {
     });
   }
 
+  AbilityData get ability => kAbilities[characterClass]!;
+  int get abilityLevel => abilityRank(level);
+
+  /// Casts the class ability (costs MP, has a cooldown). Returns true if cast.
+  bool useAbility() {
+    final a = ability;
+    if (!player.spendMp(a.mpCost, rankedCooldown(a, level))) return false;
+    final power = rankedPower(a, level);
+    final dmg = (player.attackPower * power).round();
+    void hit(Enemy e) {
+      e.hurt(dmg);
+      if (e.isDead) _onEnemyKilled(e);
+    }
+
+    final foes = enemies.toList();
+    double dist(Enemy e) => e.position.distanceTo(player.position);
+    switch (a.kind) {
+      case AbilityKind.whirlwind:
+        for (final e in foes.where((e) => dist(e) <= a.range)) {
+          hit(e);
+        }
+      case AbilityKind.healingAura:
+        player.heal((player.maxHp * power).round());
+      case AbilityKind.shieldWall:
+        player.shield(power);
+      case AbilityKind.multishot:
+        final near = foes.where((e) => dist(e) <= a.range).toList()
+          ..sort((x, y) => dist(x).compareTo(dist(y)));
+        for (final e in near.take(2 + abilityRank(level))) {
+          hit(e);
+        }
+      case AbilityKind.fireball:
+        final near = foes.where((e) => dist(e) <= a.range).toList()
+          ..sort((x, y) => dist(x).compareTo(dist(y)));
+        if (near.isNotEmpty) {
+          final centre = near.first.position.clone();
+          for (final e in foes.where(
+            (e) => e.position.distanceTo(centre) <= 60,
+          )) {
+            hit(e);
+          }
+        }
+    }
+    return true;
+  }
+
+  /// Equips bag item [itemIndex], applying stat deltas to the hero.
+  void equip(int itemIndex) {
+    final before = inventory.bonus;
+    inventory.equip(itemIndex);
+    _applyBonusDelta(before);
+  }
+
+  void unequip(EquipSlot slot) {
+    final before = inventory.bonus;
+    inventory.unequip(slot);
+    _applyBonusDelta(before);
+  }
+
+  void _applyBonusDelta(({int attack, int defense, int maxHp, int maxMp}) b) {
+    final n = inventory.bonus;
+    player.attackPower += n.attack - b.attack;
+    player.defense += n.defense - b.defense;
+    player.maxHp += n.maxHp - b.maxHp;
+    player.maxMp += n.maxMp - b.maxMp;
+    player.hp = player.hp.clamp(1, player.maxHp);
+    player.mp = player.mp.clamp(0, player.maxMp);
+  }
+
   void _onEnemyKilled(Enemy enemy) {
     kills++;
     xpEarned += enemy.type.xp;
@@ -233,11 +336,26 @@ class ApeironGame extends FlameGame {
       room: roomIndex,
     );
     if (drop != null) world.add(Pickup(drop: drop, at: enemy.position.clone()));
+    final gear = GearTable.roll(
+      SeededRandom.derived(seed, [roomIndex, kills, 777]),
+      boss: enemy.isBoss,
+      room: roomIndex,
+    );
+    if (gear != null) {
+      world.add(
+        Pickup(
+          drop: LootDrop(LootKind.item, gear),
+          at: enemy.position.clone() + Vector2(14, 0),
+        ),
+      );
+    }
     final newLevel = Progression.levelForXp(xpEarned);
     while (level < newLevel) {
       level++;
       player.maxHp += Progression.hpPerLevel;
       player.attackPower += Progression.attackPerLevel;
+      player.maxMp += Progression.mpPerLevel;
+      player.restoreMp(Progression.mpPerLevel);
       player.heal(Progression.hpPerLevel);
     }
   }
@@ -249,6 +367,8 @@ class ApeironGame extends FlameGame {
         player.heal(drop.amount);
       case LootKind.gold:
         gold += drop.amount;
+      case LootKind.item:
+        inventory.add(drop.amount);
       case LootKind.blessing:
         player.heal(player.maxHp);
         player.attackPower += drop.amount;

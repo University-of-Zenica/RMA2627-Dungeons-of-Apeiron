@@ -24,11 +24,26 @@ class Hud extends PositionComponent {
       Rect.fromLTWH(x, y, w * (p.hp / p.maxHp), h),
       Paint()..color = const Color(0xFFB03030),
     );
+    canvas.drawRect(
+      const Rect.fromLTWH(x, y + 16, w, 8),
+      Paint()..color = const Color(0xAA000000),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(x, y + 16, w * (p.mp / p.maxMp), 8),
+      Paint()..color = const Color(0xFF3A6AB8),
+    );
+    _text(
+      canvas,
+      'MP ${p.mp}/${p.maxMp}   ${game.ability.kind.name} rank ${game.abilityLevel}${p.abilityCooldownLeft > 0 ? ' (${p.abilityCooldownLeft.ceil()}s)' : ''}',
+      x + 4,
+      y + 44,
+      11,
+    );
     _text(
       canvas,
       'HP ${p.hp}/${p.maxHp}   Lv ${game.level}   Gold ${game.gold}   ${game.inSideRoom ? 'Side room' : 'Room ${game.roomIndex + 1}/20'}',
       x + 4,
-      y + 16,
+      y + 26,
       12,
     );
 

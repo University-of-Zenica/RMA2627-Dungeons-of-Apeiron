@@ -27,6 +27,20 @@ class Pickup extends PositionComponent with HasGameReference<ApeironGame> {
     final c = Offset(size.x / 2, size.y / 2);
     final potion = drop.kind == LootKind.potion;
     final blessing = drop.kind == LootKind.blessing;
+    if (drop.kind == LootKind.item) {
+      canvas.drawRect(
+        Rect.fromCenter(center: c, width: 12, height: 12),
+        Paint()..color = const Color(0xFF5AB0C0),
+      );
+      canvas.drawRect(
+        Rect.fromCenter(center: c, width: 12, height: 12),
+        Paint()
+          ..color = const Color(0xAA000000)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+      return;
+    }
     canvas.drawCircle(
       c,
       blessing ? 9 : (potion ? 6 : 5),

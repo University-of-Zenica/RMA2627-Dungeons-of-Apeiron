@@ -13,11 +13,13 @@ class Player extends PositionComponent {
     required this.joystick,
     required Vector2 start,
     this.maxHp = 100,
+    this.maxMp = 50,
     this.attackPower = 10,
     this.defense = 5,
     this.speed = 110,
     this.attackRange = 52,
   }) : hp = maxHp,
+       mp = maxMp,
        super(
          position: start,
          size: Vector2.all(radius * 2),
@@ -31,12 +33,16 @@ class Player extends PositionComponent {
   TestRoom room;
   final JoystickComponent joystick;
   int maxHp;
+  int maxMp;
   int attackPower;
   int defense;
   final double speed;
   final double attackRange;
 
   int hp;
+  int mp;
+  double _shield = 0;
+  double _abilityCooldown = 0;
   double _cooldown = 0;
   double _invulnerable = 0;
   double _swingFlash = 0;
@@ -50,17 +56,34 @@ class Player extends PositionComponent {
   bool get isDead => hp <= 0;
   bool get isPoisoned => _poison > 0;
   bool get isSlowed => _slow > 0;
+  bool get shielded => _shield > 0;
+  double get abilityCooldownLeft => _abilityCooldown;
+  static const mpRegenPerSecond = 3.0;
+  double _mpFrac = 0;
   bool get canAttack => !isDead && _cooldown <= 0;
 
   /// Applies enemy damage (reduced by defence). Returns true if it landed.
   bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
-    if (isDead || _invulnerable > 0) return false;
+    if (isDead || _invulnerable > 0 || _shield > 0) return false;
     _hurt(CombatMath.damageAfterDefense(raw, defense));
     _invulnerable = invulnerableTime;
     if (effect == HitEffect.poison) _poison = 3;
     if (effect == HitEffect.slow) _slow = 2;
     return true;
   }
+
+  /// Starts the ability cooldown and spends [cost] MP; false if not possible.
+  bool spendMp(int cost, double cooldown) {
+    if (isDead || mp < cost || _abilityCooldown > 0) return false;
+    mp -= cost;
+    _abilityCooldown = cooldown;
+    return true;
+  }
+
+  void restoreMp(int amount) => mp = (mp + amount).clamp(0, maxMp);
+
+  /// Blocks all damage for [seconds] (Shield Wall).
+  void shield(double seconds) => _shield = seconds;
 
   void heal(int amount) => hp = (hp + amount).clamp(0, maxHp);
 
@@ -94,6 +117,16 @@ class Player extends PositionComponent {
     super.update(dt);
     if (isDead) return;
     if (_cooldown > 0) _cooldown -= dt;
+    if (_abilityCooldown > 0) _abilityCooldown -= dt;
+    if (_shield > 0) _shield -= dt;
+    if (mp < maxMp) {
+      _mpFrac += mpRegenPerSecond * dt;
+      final whole = _mpFrac.floor();
+      if (whole > 0) {
+        _mpFrac -= whole;
+        restoreMp(whole);
+      }
+    }
     if (_invulnerable > 0) _invulnerable -= dt;
     if (_swingFlash > 0) _swingFlash -= dt;
     if (_slow > 0) _slow -= dt;
@@ -124,6 +157,16 @@ class Player extends PositionComponent {
         attackRange,
         Paint()
           ..color = const Color(0x55E0C070)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
+    if (_shield > 0) {
+      canvas.drawCircle(
+        c,
+        radius + 5,
+        Paint()
+          ..color = const Color(0xAA7AA8D8)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       );

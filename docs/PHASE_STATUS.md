@@ -9,7 +9,7 @@
 | 4 | Combat and enemies | ✅ Done |
 | 5 | Progression, bosses, optional rooms, loot, shops | ✅ Done |
 | 6 | RPG character systems | ✅ Done |
-| 7 | Firebase auth and persistence | ☐ |
+| 7 | Firebase auth and persistence | ✅ Done (needs console check) |
 | 8 | Shop, payments, guilds, leaderboards | ☐ |
 | 9 | Multiplayer (2-player co-op) | ☐ |
 | 10 | Polish and delivery | ☐ |
@@ -46,3 +46,7 @@ Tests: 28 passing (8 new in `test/game/combat/progression_test.dart`).
 MP bar with regeneration; one class ability per hero (Whirlwind, Healing Aura, Fireball, Multishot, Shield Wall) on a SKILL button, costing MP with a cooldown. Ability rank +1 every 3 levels (+25% power, -5% cooldown); levels also give +5 max MP.
 12 equipment items (weapon/armor/trinket, 4 tiers) dropped from seeded loot (~8% of kills, bosses always); inventory dialog (backpack button) to equip/unequip, stats update live.
 Tests: 32 passing (4 new in `test/game/combat/rpg_test.dart`). Not persisted until Phase 7.
+
+## Phase 7 delivered
+Firebase Email/Password auth (`FirebaseAuthRepository`), hero saved/loaded in Firestore `users/{uid}.hero` (level, gold persist after each run). Local in-memory repos remain the defaults for tests; `main.dart` overrides them with Firebase.
+Requires Email/Password enabled and Firestore created in the Firebase console.

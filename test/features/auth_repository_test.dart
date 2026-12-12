@@ -29,6 +29,25 @@ void main() {
     });
   });
 
+  test('hero survives map round-trip and local repository', () async {
+    const hero = PlayerCharacter(
+      name: 'Aldric',
+      characterClass: CharacterClass.mage,
+      avatarIndex: 2,
+      country: 'Croatia',
+      level: 4,
+      xp: 30,
+      gold: 99,
+    );
+    final back = PlayerCharacter.fromMap(hero.toMap());
+    expect(back.characterClass, CharacterClass.mage);
+    expect(back.gold, 99);
+    final repo = LocalCharacterRepository();
+    await repo.save('u1', hero);
+    expect((await repo.load('u1'))?.name, 'Aldric');
+    expect(await repo.load('u2'), isNull);
+  });
+
   test('five classes with distinct abilities', () {
     expect(CharacterClass.values, hasLength(5));
     expect(

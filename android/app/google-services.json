@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "498406331714",
+    "project_id": "dungeons-of-apeiron",
+    "storage_bucket": "dungeons-of-apeiron.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:498406331714:android:ecfe8519ea73f8b532a4db",
+        "android_client_info": {
+          "package_name": "ba.apeiron.dungeons_of_apeiron"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC2lUQovl4KlILovbmcSmrILGAvwMd8JqE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

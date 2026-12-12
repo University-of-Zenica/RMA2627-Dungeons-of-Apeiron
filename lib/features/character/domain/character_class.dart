@@ -1,4 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../auth/data/auth_repository.dart';
 
 /// Base stats per class. Derived/effective stats (equipment, level) come in Phase 6.
 enum CharacterClass {
@@ -82,13 +85,108 @@ class PlayerCharacter {
   final int gold;
 
   int get xpToNextLevel => 100 + (level - 1) * 50;
+
+  PlayerCharacter copyWith({int? level, int? xp, int? gold}) => PlayerCharacter(
+    name: name,
+    characterClass: characterClass,
+    avatarIndex: avatarIndex,
+    country: country,
+    level: level ?? this.level,
+    xp: xp ?? this.xp,
+    gold: gold ?? this.gold,
+  );
+
+  Map<String, dynamic> toMap() => {
+    'name': name,
+    'class': characterClass.name,
+    'avatar': avatarIndex,
+    'country': country,
+    'level': level,
+    'xp': xp,
+    'gold': gold,
+  };
+
+  static PlayerCharacter fromMap(Map<String, dynamic> m) => PlayerCharacter(
+    name: m['name'] as String,
+    characterClass: CharacterClass.values.firstWhere(
+      (c) => c.name == m['class'],
+      orElse: () => CharacterClass.warrior,
+    ),
+    avatarIndex: (m['avatar'] as num?)?.toInt() ?? 0,
+    country: m['country'] as String? ?? 'Other',
+    level: (m['level'] as num?)?.toInt() ?? 1,
+    xp: (m['xp'] as num?)?.toInt() ?? 0,
+    gold: (m['gold'] as num?)?.toInt() ?? 0,
+  );
 }
+
+/// Persists the hero per user. Firestore implementation below.
+abstract class CharacterRepository {
+  Future<PlayerCharacter?> load(String uid);
+  Future<void> save(String uid, PlayerCharacter hero);
+}
+
+/// LOCAL DEVELOPMENT ONLY: in-memory storage.
+class LocalCharacterRepository implements CharacterRepository {
+  final Map<String, PlayerCharacter> _heroes = {};
+  @override
+  Future<PlayerCharacter?> load(String uid) async => _heroes[uid];
+  @override
+  Future<void> save(String uid, PlayerCharacter hero) async =>
+      _heroes[uid] = hero;
+}
+
+class FirestoreCharacterRepository implements CharacterRepository {
+  FirestoreCharacterRepository([FirebaseFirestore? db])
+    : _db = db ?? FirebaseFirestore.instance;
+  final FirebaseFirestore _db;
+
+  @override
+  Future<PlayerCharacter?> load(String uid) async {
+    final snap = await _db.collection('users').doc(uid).get();
+    final data = snap.data()?['hero'];
+    return data is Map<String, dynamic> ? PlayerCharacter.fromMap(data) : null;
+  }
+
+  @override
+  Future<void> save(String uid, PlayerCharacter hero) => _db
+      .collection('users')
+      .doc(uid)
+      .set({'hero': hero.toMap()}, SetOptions(merge: true));
+}
+
+final characterRepositoryProvider = Provider<CharacterRepository>(
+  (_) => LocalCharacterRepository(),
+);
 
 class CharacterController extends Notifier<PlayerCharacter?> {
   @override
   PlayerCharacter? build() => null;
 
-  void create(PlayerCharacter character) => state = character;
+  /// Sets the hero and saves it for the signed-in user (failures are ignored
+  /// so offline play still works).
+  void create(PlayerCharacter character) {
+    state = character;
+    _persist(character);
+  }
+
+  Future<void> load(String uid) async {
+    try {
+      state = await ref.read(characterRepositoryProvider).load(uid);
+    } catch (_) {}
+  }
+
+  PlayerCharacter? get hero => state;
+
+  void clear() => state = null;
+
+  void update(PlayerCharacter character) => create(character);
+
+  void _persist(PlayerCharacter c) {
+    final user = ref.read(authControllerProvider);
+    if (user == null) return;
+    ref.read(characterRepositoryProvider).save(user.uid, c).catchError((_) {});
+  }
 }
 
 final characterProvider =

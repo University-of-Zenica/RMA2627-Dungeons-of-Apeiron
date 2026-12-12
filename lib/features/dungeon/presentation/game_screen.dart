@@ -17,10 +17,12 @@ class GameScreen extends ConsumerStatefulWidget {
 
 class _GameScreenState extends ConsumerState<GameScreen> {
   late final ApeironGame _game;
+  late final CharacterController _characters;
 
   @override
   void initState() {
     super.initState();
+    _characters = ref.read(characterProvider.notifier);
     final c = ref.read(characterProvider)?.characterClass;
     final ranged = c == CharacterClass.archer || c == CharacterClass.mage;
     _game = ApeironGame(
@@ -35,6 +37,20 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       onVictory: _onVictory,
       onShop: _onShop,
     );
+  }
+
+  @override
+  void dispose() {
+    final hero = _characters.hero;
+    if (hero != null) {
+      _characters.update(
+        hero.copyWith(
+          level: _game.level > hero.level ? _game.level : hero.level,
+          gold: hero.gold + _game.gold,
+        ),
+      );
+    }
+    super.dispose();
   }
 
   void _onShop() {

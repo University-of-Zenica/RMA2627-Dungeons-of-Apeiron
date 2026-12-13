@@ -10,7 +10,7 @@
 | 5 | Progression, bosses, optional rooms, loot, shops | ✅ Done |
 | 6 | RPG character systems | ✅ Done |
 | 7 | Firebase auth and persistence | ✅ Done (needs console check) |
-| 8 | Shop, payments, guilds, leaderboards | ☐ |
+| 8 | Shop, payments, guilds, leaderboards | ✅ Done (Firestore rules/console check) |
 | 9 | Multiplayer (2-player co-op) | ☐ |
 | 10 | Polish and delivery | ☐ |
 
@@ -50,3 +50,13 @@ Tests: 32 passing (4 new in `test/game/combat/rpg_test.dart`). Not persisted unt
 ## Phase 7 delivered
 Firebase Email/Password auth (`FirebaseAuthRepository`), hero saved/loaded in Firestore `users/{uid}.hero` (level, gold persist after each run). Local in-memory repos remain the defaults for tests; `main.dart` overrides them with Firebase.
 Requires Email/Password enabled and Firestore created in the Firebase console.
+
+## Phase 8 delivered
+Shop screen: hero tint cosmetics (gold) and card purchases of gold packs / premium tints through a `PaymentGateway`. `MockPaymentGateway` is a clearly labelled sandbox (no real money): Visa/Mastercard detection, Luhn/expiry/CVC checks, test cards for success, decline and insufficient funds, purchase confirmation, payment history (Firestore `users/{uid}.payments`) and simulated refunds that take the goods back.
+Guilds (create/join/leave, Firestore `guilds`) and leaderboards (global / country / guild, ranked by best room then level, Firestore `leaderboard/{uid}`); local sample-data repos are the test defaults. Hero now stores best room, tint, owned tints, guild; the chosen tint colours the in-game hero.
+Tests: 6 new in `test/features/shop_social_test.dart`. Firestore rules must allow the `guilds` and `leaderboard` collections.
+
+## Phase 8 delivered
+Shop screen: hero tint cosmetics (gold) and card purchases of gold packs / premium tints through a `PaymentGateway`. `MockPaymentGateway` is a clearly labelled sandbox (no real money): Visa/Mastercard detection, Luhn/expiry/CVC checks, test cards for success, decline and insufficient funds, purchase confirmation, payment history (Firestore `users/{uid}.payments`) and simulated refunds that take the goods back.
+Guilds (create/join/leave, Firestore `guilds`) and leaderboards (global / country / guild, ranked by best room then level, Firestore `leaderboard/{uid}`); local sample-data repos are the test defaults. Hero now stores best room, tint, owned tints, guild; the chosen tint colours the in-game hero.
+Tests: 6 new in `test/features/shop_social_test.dart`. Firestore rules must allow the `guilds` and `leaderboard` collections.

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/data/auth_repository.dart';
+import '../../social/data/social_repository.dart';
 
 /// Base stats per class. Derived/effective stats (equipment, level) come in Phase 6.
 enum CharacterClass {
@@ -74,6 +75,10 @@ class PlayerCharacter {
     this.level = 1,
     this.xp = 0,
     this.gold = 0,
+    this.bestRoom = 0,
+    this.tint = 'crimson',
+    this.ownedTints = const ['crimson'],
+    this.guildId,
   });
 
   final String name;
@@ -83,10 +88,23 @@ class PlayerCharacter {
   final int level;
   final int xp;
   final int gold;
+  final int bestRoom;
+  final String tint;
+  final List<String> ownedTints;
+  final String? guildId;
 
   int get xpToNextLevel => 100 + (level - 1) * 50;
 
-  PlayerCharacter copyWith({int? level, int? xp, int? gold}) => PlayerCharacter(
+  PlayerCharacter copyWith({
+    int? level,
+    int? xp,
+    int? gold,
+    int? bestRoom,
+    String? tint,
+    List<String>? ownedTints,
+    String? guildId,
+    bool clearGuild = false,
+  }) => PlayerCharacter(
     name: name,
     characterClass: characterClass,
     avatarIndex: avatarIndex,
@@ -94,6 +112,10 @@ class PlayerCharacter {
     level: level ?? this.level,
     xp: xp ?? this.xp,
     gold: gold ?? this.gold,
+    bestRoom: bestRoom ?? this.bestRoom,
+    tint: tint ?? this.tint,
+    ownedTints: ownedTints ?? this.ownedTints,
+    guildId: clearGuild ? null : (guildId ?? this.guildId),
   );
 
   Map<String, dynamic> toMap() => {
@@ -104,6 +126,10 @@ class PlayerCharacter {
     'level': level,
     'xp': xp,
     'gold': gold,
+    'bestRoom': bestRoom,
+    'tint': tint,
+    'ownedTints': ownedTints,
+    'guildId': guildId,
   };
 
   static PlayerCharacter fromMap(Map<String, dynamic> m) => PlayerCharacter(
@@ -117,6 +143,12 @@ class PlayerCharacter {
     level: (m['level'] as num?)?.toInt() ?? 1,
     xp: (m['xp'] as num?)?.toInt() ?? 0,
     gold: (m['gold'] as num?)?.toInt() ?? 0,
+    bestRoom: (m['bestRoom'] as num?)?.toInt() ?? 0,
+    tint: m['tint'] as String? ?? 'crimson',
+    ownedTints:
+        (m['ownedTints'] as List?)?.map((e) => e as String).toList() ??
+        const ['crimson'],
+    guildId: m['guildId'] as String?,
   );
 }
 
@@ -186,6 +218,7 @@ class CharacterController extends Notifier<PlayerCharacter?> {
     final user = ref.read(authControllerProvider);
     if (user == null) return;
     ref.read(characterRepositoryProvider).save(user.uid, c).catchError((_) {});
+    submitToLeaderboard(ref, c);
   }
 }
 

@@ -7,6 +7,7 @@ import '../../../game/apeiron_game.dart';
 import '../../../game/combat/equipment.dart';
 import '../../../game/combat/shop.dart';
 import '../../character/domain/character_class.dart';
+import '../../shop/domain/cosmetics.dart';
 
 class GameScreen extends ConsumerStatefulWidget {
   const GameScreen({super.key});
@@ -33,6 +34,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       defense: c?.defense ?? 5,
       speed: (c?.speed ?? 110) * 0.75,
       attackRange: ranged ? 90 : 52,
+      heroColor: tintById(ref.read(characterProvider)?.tint ?? 'crimson').color,
       onDeath: _onDeath,
       onVictory: _onVictory,
       onShop: _onShop,
@@ -47,6 +49,9 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         hero.copyWith(
           level: _game.level > hero.level ? _game.level : hero.level,
           gold: hero.gold + _game.gold,
+          bestRoom: _game.roomIndex + 1 > hero.bestRoom
+              ? _game.roomIndex + 1
+              : hero.bestRoom,
         ),
       );
     }

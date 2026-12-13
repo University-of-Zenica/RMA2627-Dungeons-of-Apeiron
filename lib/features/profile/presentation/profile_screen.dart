@@ -19,7 +19,7 @@ class ProfileScreen extends ConsumerWidget {
       ('Level', '${hero?.level ?? '—'}'),
       ('XP', hero == null ? '—' : '${hero.xp} / ${hero.xpToNextLevel}'),
       ('Gold', '${hero?.gold ?? 0}'),
-      ('Highest room reached', '0'),
+      ('Highest room reached', '${hero?.bestRoom ?? 0}'),
       ('Bosses defeated', '0'),
     ];
     return Scaffold(

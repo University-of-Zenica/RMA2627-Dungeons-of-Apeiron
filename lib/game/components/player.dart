@@ -39,6 +39,9 @@ class Player extends PositionComponent {
   final double speed;
   final double attackRange;
 
+  /// Body colour (cosmetic tint bought in the shop).
+  Color bodyColor = const Color(0xFF8E2F2F);
+
   int hp;
   int mp;
   double _shield = 0;
@@ -172,7 +175,7 @@ class Player extends PositionComponent {
       );
     }
     final blink = _invulnerable > 0 && (_invulnerable * 20).floor().isEven;
-    var color = isPoisoned ? const Color(0xFF6E8E2F) : const Color(0xFF8E2F2F);
+    var color = isPoisoned ? const Color(0xFF6E8E2F) : bodyColor;
     if (isSlowed) color = const Color(0xFF3F5E8E);
     canvas.drawCircle(
       c,

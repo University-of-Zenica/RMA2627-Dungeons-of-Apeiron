@@ -36,6 +36,7 @@ class ApeironGame extends FlameGame {
     this.defense = 5,
     this.speed = 110,
     this.attackRange = 52,
+    this.heroColor,
     this.onDeath,
     this.onVictory,
     this.onShop,
@@ -50,6 +51,7 @@ class ApeironGame extends FlameGame {
   final int defense;
   final double speed;
   final double attackRange;
+  final Color? heroColor;
   final void Function()? onDeath;
   final void Function()? onVictory;
 
@@ -116,6 +118,7 @@ class ApeironGame extends FlameGame {
         (blueprint.playerSpawn.y + 1) * tileSize,
       ),
     );
+    if (heroColor != null) player.bodyColor = heroColor!;
     player.onDeath = () => onDeath?.call();
     world.add(player);
 

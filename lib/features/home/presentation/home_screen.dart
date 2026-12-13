@@ -48,6 +48,22 @@ class HomeScreen extends ConsumerWidget {
                     child: Text(hero == null ? 'Create Hero' : 'New Hero'),
                   ),
                   FilledButton(
+                    onPressed: hero == null
+                        ? null
+                        : () => context.push(Routes.shop),
+                    child: const Text('Shop'),
+                  ),
+                  FilledButton(
+                    onPressed: hero == null
+                        ? null
+                        : () => context.push(Routes.guilds),
+                    child: const Text('Guilds'),
+                  ),
+                  FilledButton(
+                    onPressed: () => context.push(Routes.leaderboard),
+                    child: const Text('Leaderboard'),
+                  ),
+                  FilledButton(
                     onPressed: () => context.push(Routes.profile),
                     child: const Text('Profile'),
                   ),

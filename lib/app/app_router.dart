@@ -7,6 +7,8 @@ import '../features/character/presentation/character_select_screen.dart';
 import '../features/dungeon/presentation/game_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
+import '../features/shop/presentation/shop_screen.dart';
+import '../features/social/presentation/social_screens.dart';
 
 class Routes {
   static const login = '/login';
@@ -15,6 +17,9 @@ class Routes {
   static const character = '/character';
   static const profile = '/profile';
   static const game = '/game';
+  static const shop = '/shop';
+  static const guilds = '/guilds';
+  static const leaderboard = '/leaderboard';
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -30,6 +35,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: Routes.profile, builder: (_, _) => const ProfileScreen()),
       GoRoute(path: Routes.game, builder: (_, _) => const GameScreen()),
+      GoRoute(path: Routes.shop, builder: (_, _) => const ShopScreen()),
+      GoRoute(path: Routes.guilds, builder: (_, _) => const GuildScreen()),
+      GoRoute(
+        path: Routes.leaderboard,
+        builder: (_, _) => const LeaderboardScreen(),
+      ),
     ],
   );
 });

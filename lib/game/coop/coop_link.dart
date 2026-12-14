@@ -1,0 +1,195 @@
+import 'dart:async';
+
+import 'package:flame/components.dart';
+
+import '../apeiron_game.dart';
+import '../combat/enemy_types.dart';
+import '../combat/progression.dart';
+import '../components/enemy.dart';
+import '../components/projectile.dart';
+import 'coop_transport.dart';
+import 'remote_player.dart';
+
+/// Host-authoritative 2-player sync (~10 Hz).
+///
+/// Host: simulates enemies, rooms and loot; streams a world snapshot and its
+/// own position; applies the guest's hits and forwards damage to the guest.
+/// Guest: mirrors the host's room/enemies, moves and attacks locally and sends
+/// its position and hits.
+class CoopLink {
+  CoopLink({required this.role, required this.transport});
+
+  final CoopRole role;
+  final CoopTransport transport;
+  static const interval = 0.1;
+
+  late ApeironGame _game;
+  StreamSubscription<Map<String, dynamic>>? _sub;
+  double _timer = 0;
+  bool _closed = false;
+  final _ghosts = <GhostProjectile>[];
+
+  bool get isHost => role == CoopRole.host;
+
+  static final _types = {
+    for (final t in [...kEnemyTypes, ...kBossTypes]) t.id: t,
+  };
+
+  void attach(ApeironGame game) {
+    _game = game;
+    _sub = transport.messages.listen(_onMessage);
+  }
+
+  // ---- outgoing ----
+
+  void update(double dt) {
+    if (_closed) return;
+    _timer += dt;
+    if (_timer < interval) return;
+    _timer = 0;
+    transport.sendState({'p': _playerState(), if (isHost) 's': _snapshot()});
+  }
+
+  Map<String, dynamic> _playerState() {
+    final p = _game.player;
+    return {
+      'x': p.position.x.round(),
+      'y': p.position.y.round(),
+      'hp': p.hp,
+      'mh': p.maxHp,
+      'c': p.bodyColor.toARGB32(),
+      'dd': p.isDead,
+      'r': _game.roomIndex,
+      'sd': _game.inSideRoom,
+    };
+  }
+
+  Map<String, dynamic> _snapshot() => {
+    'r': _game.roomIndex,
+    'sd': _game.inSideRoom,
+    'ph': _game.phase.index,
+    'e': [
+      for (final e in _game.enemies)
+        if (!e.isDead) [e.netId, e.type.id, e.x.round(), e.y.round(), e.hp],
+    ],
+    'pr': [
+      for (final p in _game.world.children.whereType<Projectile>())
+        [p.x.round(), p.y.round()],
+    ],
+  };
+
+  void sendHit(int enemyId, int damage) =>
+      transport.send({'t': 'hit', 'id': enemyId, 'dmg': damage});
+
+  void sendDamage(int raw, HitEffect effect) =>
+      transport.send({'t': 'dmg', 'raw': raw, 'fx': effect.index});
+
+  void sendReward(int xp, int gold) =>
+      transport.send({'t': 'rw', 'xp': xp, 'gold': gold});
+
+  void sendEnd({required bool victory}) =>
+      transport.send({'t': 'end', 'victory': victory});
+
+  // ---- incoming ----
+
+  void _onMessage(Map<String, dynamic> m) {
+    if (_closed) return;
+    final p = m['p'];
+    if (p is Map) _onPlayer(p);
+    final s = m['s'];
+    if (s is Map && !isHost) _applySnapshot(s);
+    switch (m['t']) {
+      case 'hit' when isHost:
+        _game.applyRemoteHit(m['id'] as int, m['dmg'] as int);
+      case 'dmg' when !isHost:
+        _game.player.takeDamage(
+          m['raw'] as int,
+          effect: HitEffect.values[m['fx'] as int],
+        );
+      case 'rw' when !isHost:
+        _game.gainReward(m['xp'] as int, m['gold'] as int);
+      case 'end' when !isHost:
+        _game.onCoopEnd?.call(victory: m['victory'] == true);
+      case 'bye':
+        _game.remote?.visible = false;
+        if (!isHost) _game.onCoopEnd?.call(victory: false);
+    }
+  }
+
+  void _onPlayer(Map p) {
+    final r = _game.remote;
+    if (r == null) return;
+    if (p['r'] != _game.roomIndex || p['sd'] != _game.inSideRoom) {
+      r.visible = false;
+      return;
+    }
+    r.apply(
+      x: (p['x'] as num).toDouble(),
+      y: (p['y'] as num).toDouble(),
+      hp: p['hp'] as int,
+      maxHp: p['mh'] as int,
+      color: p['c'] as int,
+      dead: p['dd'] == true,
+    );
+  }
+
+  void _applySnapshot(Map s) {
+    final room = s['r'] as int;
+    final side = s['sd'] == true;
+    _game.mirrorRoom(room, side);
+    final ph = RoomPhase.values[s['ph'] as int];
+    if (ph != RoomPhase.victory) _game.mirrorPhase(ph);
+
+    final seen = <int>{};
+    final byId = {for (final e in _game.enemies) e.netId: e};
+    for (final row in (s['e'] as List).cast<List>()) {
+      final id = row[0] as int;
+      final type = _types[row[1]];
+      if (type == null) continue;
+      seen.add(id);
+      var e = byId[id];
+      if (e == null) {
+        e = Enemy(
+          type: type,
+          start: Vector2(
+            (row[2] as num).toDouble(),
+            (row[3] as num).toDouble(),
+          ),
+          difficulty: _game.blueprint.difficulty,
+          mirror: true,
+          netId: id,
+        );
+        _game.world.add(e);
+      }
+      e.netPosition.setValues(
+        (row[2] as num).toDouble(),
+        (row[3] as num).toDouble(),
+      );
+      e.hp = row[4] as int;
+    }
+    for (final e in byId.values) {
+      if (!seen.contains(e.netId)) e.removeFromParent();
+    }
+
+    for (final g in _ghosts) {
+      g.removeFromParent();
+    }
+    _ghosts.clear();
+    for (final row in (s['pr'] as List).cast<List>()) {
+      final g = GhostProjectile(
+        Vector2((row[0] as num).toDouble(), (row[1] as num).toDouble()),
+      );
+      _ghosts.add(g);
+      _game.world.add(g);
+    }
+  }
+
+  /// Tells the partner we are leaving and releases the transport.
+  Future<void> close() async {
+    if (_closed) return;
+    transport.send({'t': 'bye'});
+    _closed = true;
+    await _sub?.cancel();
+    await transport.close();
+  }
+}

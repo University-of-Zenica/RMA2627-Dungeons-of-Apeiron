@@ -10,6 +10,9 @@ import 'combat/enemy_types.dart';
 import 'combat/equipment.dart';
 import 'combat/progression.dart';
 import 'combat/shop.dart';
+import 'coop/coop_link.dart';
+import 'coop/coop_transport.dart';
+import 'coop/remote_player.dart';
 import 'components/enemy.dart';
 import 'components/hud.dart';
 import 'components/pickup.dart';
@@ -40,6 +43,8 @@ class ApeironGame extends FlameGame {
     this.onDeath,
     this.onVictory,
     this.onShop,
+    this.coop,
+    this.onCoopEnd,
   }) : super(world: World());
 
   final int seed;
@@ -57,6 +62,37 @@ class ApeironGame extends FlameGame {
 
   /// Called when the hero meets the merchant (UI pauses the game).
   final void Function()? onShop;
+
+  /// Co-op link (null = single player). The guest mirrors the host's world.
+  final CoopLink? coop;
+
+  /// Guest only: the host finished the dungeon or left.
+  final void Function({required bool victory})? onCoopEnd;
+
+  RemotePlayer? remote;
+  bool get isGuest => coop?.role == CoopRole.guest;
+
+  /// Living-or-dead heroes present in this room (local + visible partner).
+  Iterable<Damageable> get heroes sync* {
+    yield player;
+    final r = remote;
+    if (r != null && r.visible) yield r;
+  }
+
+  /// Closest living hero to [from], or null if everybody is down.
+  Damageable? nearestHero(Vector2 from) {
+    Damageable? best;
+    var bestDist = double.infinity;
+    for (final h in heroes) {
+      if (h.isDead) continue;
+      final d = h.position.distanceToSquared(from);
+      if (d < bestDist) {
+        bestDist = d;
+        best = h;
+      }
+    }
+    return best;
+  }
 
   RoomPhase phase = RoomPhase.combat;
   int kills = 0;
@@ -122,7 +158,14 @@ class ApeironGame extends FlameGame {
     player.onDeath = () => onDeath?.call();
     world.add(player);
 
-    _spawnEnemies();
+    final link = coop;
+    if (link != null) {
+      remote = RemotePlayer(onDamage: link.sendDamage);
+      world.add(remote!);
+      link.attach(this);
+    }
+
+    if (!isGuest) _spawnEnemies();
 
     camera.viewport.add(
       HudButtonComponent(
@@ -254,11 +297,56 @@ class ApeironGame extends FlameGame {
 
   /// Player swing: damages every enemy in range.
   void attack() {
-    player.attack(enemies, (e) {
-      final enemy = e as Enemy;
-      enemy.hurt(player.attackPower);
-      if (enemy.isDead) _onEnemyKilled(enemy);
-    });
+    player.attack(enemies, (e) => _damageEnemy(e as Enemy, player.attackPower));
+  }
+
+  /// Host: applies damage and kill rewards. Guest: asks the host to do it.
+  void _damageEnemy(Enemy e, int dmg) {
+    if (isGuest) {
+      coop!.sendHit(e.netId, dmg);
+      return;
+    }
+    e.hurt(dmg);
+    if (e.isDead) _onEnemyKilled(e);
+  }
+
+  /// Host: a hit reported by the guest.
+  void applyRemoteHit(int enemyId, int dmg) {
+    for (final e in enemies) {
+      if (e.netId == enemyId && !e.isDead) {
+        _damageEnemy(e, dmg);
+        return;
+      }
+    }
+  }
+
+  /// Guest: shared reward for a kill made on the host.
+  void gainReward(int xp, int goldAmount) {
+    kills++;
+    xpEarned += xp;
+    gold += goldAmount;
+    _applyLevelUps();
+  }
+
+  /// Guest: switch to the host's room.
+  void mirrorRoom(int index, bool side) {
+    if (index == roomIndex && side == inSideRoom && _mirrored) return;
+    _mirrored = true;
+    roomIndex = index;
+    inSideRoom = side;
+    _loadBlueprint(
+      side ? plan.rooms[index].optional! : plan.rooms[index].blueprint,
+    );
+  }
+
+  bool _mirrored = false;
+
+  /// Guest: follow the host's room phase (doors open when it is unlocked).
+  void mirrorPhase(RoomPhase next) {
+    if (next == RoomPhase.unlocked && phase != RoomPhase.unlocked) {
+      room.unlockDoors();
+    }
+    phase = next;
   }
 
   AbilityData get ability => kAbilities[characterClass]!;
@@ -270,10 +358,7 @@ class ApeironGame extends FlameGame {
     if (!player.spendMp(a.mpCost, rankedCooldown(a, level))) return false;
     final power = rankedPower(a, level);
     final dmg = (player.attackPower * power).round();
-    void hit(Enemy e) {
-      e.hurt(dmg);
-      if (e.isDead) _onEnemyKilled(e);
-    }
+    void hit(Enemy e) => _damageEnemy(e, dmg);
 
     final foes = enemies.toList();
     double dist(Enemy e) => e.position.distanceTo(player.position);
@@ -352,6 +437,13 @@ class ApeironGame extends FlameGame {
         ),
       );
     }
+    var goldShare = 0;
+    if (drop != null && drop.kind == LootKind.gold) goldShare = drop.amount;
+    coop?.sendReward(enemy.type.xp, goldShare);
+    _applyLevelUps();
+  }
+
+  void _applyLevelUps() {
     final newLevel = Progression.levelForXp(xpEarned);
     while (level < newLevel) {
       level++;
@@ -475,13 +567,17 @@ class ApeironGame extends FlameGame {
   @override
   void update(double dt) {
     super.update(dt);
-    if (player.isDead) return;
+    coop?.update(dt);
+    if (isGuest) return;
+    if (player.isDead && remote?.visible != true) return;
     if (phase == RoomPhase.combat && enemies.isEmpty) {
       _clearRoom();
     }
     // Walking through an unlocked exit door leaves the room.
     if (phase == RoomPhase.unlocked &&
-        player.position.x > room.width - tileSize * 0.75) {
+        heroes.any(
+          (h) => !h.isDead && h.position.x > room.width - tileSize * 0.75,
+        )) {
       _nextRoom();
     }
   }
@@ -491,6 +587,7 @@ class ApeironGame extends FlameGame {
     phase = RoomPhase.transition;
     if (!inSideRoom && roomIndex + 1 >= plan.rooms.length) {
       phase = RoomPhase.victory;
+      coop?.sendEnd(victory: true);
       onVictory?.call();
       return;
     }
@@ -517,7 +614,14 @@ class ApeironGame extends FlameGame {
     _featuresPlaced = false;
     _challengeRewarded = false;
     phase = RoomPhase.combat;
-    _spawnEnemies();
+    remote?.visible = false;
+    if (!isGuest) _spawnEnemies();
+  }
+
+  @override
+  void onRemove() {
+    coop?.close();
+    super.onRemove();
   }
 
   void _clearRoom() {

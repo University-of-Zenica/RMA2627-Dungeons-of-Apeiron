@@ -6,11 +6,17 @@ import 'package:go_router/go_router.dart';
 import '../../../game/apeiron_game.dart';
 import '../../../game/combat/equipment.dart';
 import '../../../game/combat/shop.dart';
+import '../../../game/coop/coop_link.dart';
+import '../../../game/coop/coop_transport.dart';
+import '../../multiplayer/data/coop_lobby_repository.dart';
 import '../../character/domain/character_class.dart';
 import '../../shop/domain/cosmetics.dart';
 
 class GameScreen extends ConsumerStatefulWidget {
-  const GameScreen({super.key});
+  const GameScreen({super.key, this.coop});
+
+  /// Set when this run is a 2-player co-op session.
+  final CoopSessionArgs? coop;
 
   @override
   ConsumerState<GameScreen> createState() => _GameScreenState();
@@ -26,7 +32,18 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     _characters = ref.read(characterProvider.notifier);
     final c = ref.read(characterProvider)?.characterClass;
     final ranged = c == CharacterClass.archer || c == CharacterClass.mage;
+    final coop = widget.coop;
     _game = ApeironGame(
+      seed: coop?.seed ?? 1,
+      coop: coop == null
+          ? null
+          : CoopLink(
+              role: coop.role,
+              transport: ref
+                  .read(coopLobbyProvider)
+                  .transport(coop.code, coop.role),
+            ),
+      onCoopEnd: _onCoopEnd,
       maxHp: c?.hp ?? 100,
       maxMp: c?.mp ?? 50,
       characterClass: c ?? CharacterClass.warrior,
@@ -55,7 +72,33 @@ class _GameScreenState extends ConsumerState<GameScreen> {
         ),
       );
     }
+    final coop = widget.coop;
+    if (coop != null && coop.role == CoopRole.host) {
+      ref.read(coopLobbyProvider).closeRoom(coop.code);
+    }
     super.dispose();
+  }
+
+  void _onCoopEnd({required bool victory}) {
+    if (!mounted) return;
+    if (victory) return _onVictory();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Partner left'),
+        content: const Text('The host left the dungeon.'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              context.pop();
+            },
+            child: const Text('Return'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _onShop() {

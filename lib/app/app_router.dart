@@ -5,6 +5,8 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/character/presentation/character_select_screen.dart';
 import '../features/dungeon/presentation/game_screen.dart';
+import '../features/multiplayer/data/coop_lobby_repository.dart';
+import '../features/multiplayer/presentation/coop_lobby_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
@@ -18,6 +20,7 @@ class Routes {
   static const profile = '/profile';
   static const game = '/game';
   static const shop = '/shop';
+  static const coop = '/coop';
   static const guilds = '/guilds';
   static const leaderboard = '/leaderboard';
 }
@@ -34,7 +37,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const CharacterSelectScreen(),
       ),
       GoRoute(path: Routes.profile, builder: (_, _) => const ProfileScreen()),
-      GoRoute(path: Routes.game, builder: (_, _) => const GameScreen()),
+      GoRoute(
+        path: Routes.game,
+        builder: (_, state) =>
+            GameScreen(coop: state.extra as CoopSessionArgs?),
+      ),
+      GoRoute(path: Routes.coop, builder: (_, _) => const CoopLobbyScreen()),
       GoRoute(path: Routes.shop, builder: (_, _) => const ShopScreen()),
       GoRoute(path: Routes.guilds, builder: (_, _) => const GuildScreen()),
       GoRoute(

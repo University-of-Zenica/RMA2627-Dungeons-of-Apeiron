@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/apeiron_app.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/character/domain/character_class.dart';
+import 'features/multiplayer/data/coop_lobby_repository.dart';
+import 'features/multiplayer/data/realtime_coop_lobby.dart';
 import 'features/shop/data/payment_gateway.dart';
 import 'features/shop/data/shop_controller.dart';
 import 'features/social/data/social_repository.dart';
@@ -28,6 +30,7 @@ Future<void> main() async {
         leaderboardRepositoryProvider.overrideWithValue(
           FirestoreLeaderboardRepository(),
         ),
+        coopLobbyProvider.overrideWithValue(RealtimeCoopLobby()),
         guildRepositoryProvider.overrideWithValue(FirestoreGuildRepository()),
         paymentGatewayProvider.overrideWithValue(
           MockPaymentGateway(log: FirestorePaymentLog()),

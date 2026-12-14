@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "498406331714",
+    "firebase_url": "https://dungeons-of-apeiron-default-rtdb.europe-west1.firebasedatabase.app",
     "project_id": "dungeons-of-apeiron",
     "storage_bucket": "dungeons-of-apeiron.firebasestorage.app"
   },

@@ -44,6 +44,12 @@ class HomeScreen extends ConsumerWidget {
                     child: const Text('Enter Dungeon'),
                   ),
                   FilledButton(
+                    onPressed: hero == null
+                        ? null
+                        : () => context.push(Routes.coop),
+                    child: const Text('Co-op'),
+                  ),
+                  FilledButton(
                     onPressed: () => context.push(Routes.character),
                     child: Text(hero == null ? 'Create Hero' : 'New Hero'),
                   ),

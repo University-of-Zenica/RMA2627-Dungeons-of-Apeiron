@@ -2,19 +2,19 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
+import '../apeiron_game.dart';
 import '../combat/enemy_types.dart';
 import '../world/test_room.dart';
 import 'player.dart';
 
 /// Enemy projectile: flies straight, vanishes on walls, hurts the player.
-class Projectile extends PositionComponent {
+class Projectile extends PositionComponent with HasGameReference<ApeironGame> {
   Projectile({
     required Vector2 start,
     required this.velocity,
     required this.damage,
     required this.effect,
     required this.room,
-    required this.player,
   }) : super(
          position: start,
          size: Vector2.all(radius * 2),
@@ -27,7 +27,6 @@ class Projectile extends PositionComponent {
   final int damage;
   final HitEffect effect;
   final TestRoom room;
-  final Player player;
   double _life = 3;
 
   @override
@@ -39,9 +38,14 @@ class Projectile extends PositionComponent {
       removeFromParent();
       return;
     }
-    if (!player.isDead &&
-        position.distanceTo(player.position) <= radius + Player.radius) {
-      if (player.takeDamage(damage, effect: effect)) removeFromParent();
+    for (final hero in game.heroes) {
+      if (!hero.isDead &&
+          position.distanceTo(hero.position) <= radius + Player.radius) {
+        if (hero.takeDamage(damage, effect: effect)) {
+          removeFromParent();
+          return;
+        }
+      }
     }
   }
 

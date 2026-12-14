@@ -6,6 +6,7 @@ import 'package:flame/components.dart';
 import '../apeiron_game.dart';
 import '../combat/enemy_types.dart';
 import '../combat/progression.dart';
+import 'player.dart';
 import 'projectile.dart';
 
 enum _DashState { approach, windup, dash, recover }
@@ -13,18 +14,33 @@ enum _DashState { approach, windup, dash, recover }
 /// One enemy, driven by its [EnemyType.behavior]. Stats are scaled by the
 /// room difficulty.
 class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
-  Enemy({required this.type, required Vector2 start, double difficulty = 1})
-    : maxHp = CombatMath.scale(type.hp, difficulty),
-      damage = CombatMath.scale(type.damage, difficulty),
-      super(
-        position: start,
-        size: Vector2.all(type.radius * 2),
-        anchor: Anchor.center,
-      ) {
+  Enemy({
+    required this.type,
+    required Vector2 start,
+    double difficulty = 1,
+    this.mirror = false,
+    int? netId,
+  }) : netId = netId ?? _nextId++,
+       maxHp = CombatMath.scale(type.hp, difficulty),
+       damage = CombatMath.scale(type.damage, difficulty),
+       super(
+         position: start,
+         size: Vector2.all(type.radius * 2),
+         anchor: Anchor.center,
+       ) {
     hp = maxHp;
   }
 
+  static int _nextId = 1;
+
   final EnemyType type;
+
+  /// Co-op id shared by host and guest.
+  final int netId;
+
+  /// Guest-side copy: moved by host snapshots, runs no AI.
+  final bool mirror;
+  final Vector2 netPosition = Vector2.zero();
   final int maxHp;
   final int damage;
   late int hp;
@@ -54,7 +70,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     if (hp <= 0) removeFromParent();
   }
 
-  Vector2 get _toPlayer => game.player.position - position;
+  Damageable? _target;
+
+  Vector2 get _toPlayer =>
+      (_target?.position ?? game.player.position) - position;
 
   void _step(Vector2 dir, double speed, double dt) {
     if (dir.length2 == 0) return;
@@ -68,9 +87,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   }
 
   void _contactDamage() {
-    if (_contactCooldown > 0 || game.player.isDead) return;
+    final t = _target;
+    if (_contactCooldown > 0 || t == null || t.isDead) return;
     if (_toPlayer.length <= _radius + 11 + 2) {
-      if (game.player.takeDamage(damage, effect: type.effect)) {
+      if (t.takeDamage(damage, effect: type.effect)) {
         _contactCooldown = 0.8;
       }
     }
@@ -81,7 +101,12 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     super.update(dt);
     if (_contactCooldown > 0) _contactCooldown -= dt;
     if (_hitFlash > 0) _hitFlash -= dt;
-    if (game.player.isDead || !game.roomActive) return;
+    if (mirror) {
+      position.lerp(netPosition, math.min(1, dt * 14));
+      return;
+    }
+    _target = game.nearestHero(position);
+    if (_target == null || !game.roomActive) return;
 
     if (isBoss) _updateBurst(dt);
     switch (type.behavior) {
@@ -105,7 +130,6 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
               damage: damage,
               effect: type.effect,
               room: game.room,
-              player: game.player,
             ),
           );
         }
@@ -131,7 +155,6 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
           damage: (damage * 0.6).round(),
           effect: type.effect,
           room: game.room,
-          player: game.player,
         ),
       );
     }
@@ -175,8 +198,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     } else {
       _fuse -= dt;
       if (_fuse <= 0) {
-        if (_toPlayer.length <= 52) {
-          game.player.takeDamage(damage, effect: type.effect);
+        for (final h in game.heroes) {
+          if (!h.isDead && h.position.distanceTo(position) <= 52) {
+            h.takeDamage(damage, effect: type.effect);
+          }
         }
         hp = 0;
         removeFromParent();

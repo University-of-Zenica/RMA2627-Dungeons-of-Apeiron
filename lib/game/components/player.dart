@@ -5,9 +5,16 @@ import 'package:flame/components.dart';
 import '../combat/enemy_types.dart';
 import '../world/test_room.dart';
 
+/// Anything enemies can hurt: the local [Player] or the co-op partner.
+abstract interface class Damageable {
+  Vector2 get position;
+  bool get isDead;
+  bool takeDamage(int raw, {HitEffect effect});
+}
+
 /// Hero: a coloured disc moved by the joystick, blocked by walls. Has HP,
 /// a melee/ranged swing, brief invulnerability after a hit and status effects.
-class Player extends PositionComponent {
+class Player extends PositionComponent implements Damageable {
   Player({
     required this.room,
     required this.joystick,
@@ -56,6 +63,7 @@ class Player extends PositionComponent {
   /// Called when HP reaches 0.
   void Function()? onDeath;
 
+  @override
   bool get isDead => hp <= 0;
   bool get isPoisoned => _poison > 0;
   bool get isSlowed => _slow > 0;
@@ -66,6 +74,7 @@ class Player extends PositionComponent {
   bool get canAttack => !isDead && _cooldown <= 0;
 
   /// Applies enemy damage (reduced by defence). Returns true if it landed.
+  @override
   bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
     if (isDead || _invulnerable > 0 || _shield > 0) return false;
     _hurt(CombatMath.damageAfterDefense(raw, defense));

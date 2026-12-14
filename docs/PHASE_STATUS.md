@@ -11,7 +11,7 @@
 | 6 | RPG character systems | ✅ Done |
 | 7 | Firebase auth and persistence | ✅ Done (needs console check) |
 | 8 | Shop, payments, guilds, leaderboards | ✅ Done (Firestore rules/console check) |
-| 9 | Multiplayer (2-player co-op) | ☐ |
+| 9 | Multiplayer (2-player co-op) | ✅ Done (needs Realtime DB console setup) |
 | 10 | Polish and delivery | ☐ |
 
 ## Phase 0 audit (2026-12-05)
@@ -60,3 +60,11 @@ Tests: 6 new in `test/features/shop_social_test.dart`. Firestore rules must allo
 Shop screen: hero tint cosmetics (gold) and card purchases of gold packs / premium tints through a `PaymentGateway`. `MockPaymentGateway` is a clearly labelled sandbox (no real money): Visa/Mastercard detection, Luhn/expiry/CVC checks, test cards for success, decline and insufficient funds, purchase confirmation, payment history (Firestore `users/{uid}.payments`) and simulated refunds that take the goods back.
 Guilds (create/join/leave, Firestore `guilds`) and leaderboards (global / country / guild, ranked by best room then level, Firestore `leaderboard/{uid}`); local sample-data repos are the test defaults. Hero now stores best room, tint, owned tints, guild; the chosen tint colours the in-game hero.
 Tests: 6 new in `test/features/shop_social_test.dart`. Firestore rules must allow the `guilds` and `leaderboard` collections.
+
+## Phase 9 delivered
+2-player co-op, host-authoritative over Firebase Realtime Database (~10 Hz). Home → Co-op: host creates a 5-letter room code, guest joins, host starts (same dungeon seed for both).
+Host simulates enemies, rooms, loot and projectiles and streams a snapshot; enemies target the nearest living hero. Guest mirrors room/enemies/projectiles, moves and attacks locally and sends hits to the host; damage to the guest is applied on the guest's client. Kill XP (and dropped gold) is shared. Either hero at the unlocked exit moves both on. Host finishing sends victory; a partner leaving is announced.
+Limits: loot pickups, merchant and side-room portals are host-only; host leaving ends the session.
+Code: `lib/game/coop/` (transport interface, `CoopLink`, `RemotePlayer`), `lib/features/multiplayer/` (lobby repo, Realtime DB impl, lobby screen). Local in-memory lobby is the test default.
+Tests: 7 new (`test/game/coop/coop_test.dart`, `test/features/coop_lobby_test.dart`).
+Manual setup: create a Realtime Database in the Firebase console, rules `{"rules":{"coop":{".read":"auth!=null",".write":"auth!=null"}}}`, then re-download `android/app/google-services.json` (must contain `firebase_url`).

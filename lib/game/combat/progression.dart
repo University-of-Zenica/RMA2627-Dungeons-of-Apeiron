@@ -31,29 +31,28 @@ class LootDrop {
   final int amount;
 }
 
-/// Seeded loot table: ~25% potion, ~35% gold, otherwise nothing.
+/// Seeded loot table: ~12% potion, ~38% gold, otherwise nothing.
 class LootTable {
   const LootTable._();
 
   static LootDrop? roll(SeededRandom r, {required bool boss, int room = 0}) {
     if (boss) return LootDrop(LootKind.gold, 50 + room * 5);
     final v = r.nextInt(100);
-    if (v < 25) return const LootDrop(LootKind.potion, 20);
-    if (v < 60) return LootDrop(LootKind.gold, 3 + r.nextInt(6) + room ~/ 2);
+    if (v < 12) return const LootDrop(LootKind.potion, 20);
+    if (v < 50) return LootDrop(LootKind.gold, 3 + r.nextInt(6) + room ~/ 2);
     return null;
   }
 }
 
-/// Four bosses, cycled every fifth room. Each combines a dash pattern with a
-/// radial projectile burst.
+/// Four bosses, one per act. Their move sets live in `components/boss.dart`.
 const kBossTypes = <EnemyType>[
   EnemyType(
     'boss_warden',
     'Crypt Warden',
     behavior: EnemyBehavior.dash,
-    hp: 260,
-    damage: 14,
-    speed: 55,
+    hp: 620,
+    damage: 15,
+    speed: 62,
     color: 0xFF9A9A8A,
     radius: 20,
     xp: 80,
@@ -62,9 +61,9 @@ const kBossTypes = <EnemyType>[
     'boss_widow',
     'Brood Widow',
     behavior: EnemyBehavior.dash,
-    hp: 320,
-    damage: 15,
-    speed: 60,
+    hp: 800,
+    damage: 16,
+    speed: 70,
     color: 0xFF3E5B2E,
     radius: 21,
     effect: HitEffect.poison,
@@ -74,8 +73,8 @@ const kBossTypes = <EnemyType>[
     'boss_lich',
     'Hollow Lich',
     behavior: EnemyBehavior.dash,
-    hp: 380,
-    damage: 17,
+    hp: 1000,
+    damage: 18,
     speed: 60,
     color: 0xFF5A3A8A,
     radius: 20,
@@ -86,9 +85,9 @@ const kBossTypes = <EnemyType>[
     'boss_drake',
     'Ember Drake',
     behavior: EnemyBehavior.dash,
-    hp: 460,
-    damage: 20,
-    speed: 65,
+    hp: 1300,
+    damage: 22,
+    speed: 72,
     color: 0xFFB8461C,
     radius: 22,
     xp: 180,

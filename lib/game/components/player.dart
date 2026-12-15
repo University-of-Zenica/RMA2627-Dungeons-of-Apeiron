@@ -1,7 +1,12 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
 
+import '../apeiron_game.dart';
+import '../art/game_art.dart';
+import '../art/sfx.dart';
+import '../combat/attack_style.dart';
 import '../combat/enemy_types.dart';
 import '../world/test_room.dart';
 
@@ -12,19 +17,21 @@ abstract interface class Damageable {
   bool takeDamage(int raw, {HitEffect effect});
 }
 
-/// Hero: a coloured disc moved by the joystick, blocked by walls. Has HP,
-/// a melee/ranged swing, brief invulnerability after a hit and status effects.
-class Player extends PositionComponent implements Damageable {
+/// The local hero: moved by the joystick (or keyboard), attacks in short
+/// combos, dodge-rolls through danger and suffers status effects.
+class Player extends PositionComponent
+    with HasGameReference<ApeironGame>
+    implements Damageable {
   Player({
     required this.room,
     required this.joystick,
+    required this.style,
     required Vector2 start,
     this.maxHp = 100,
     this.maxMp = 50,
     this.attackPower = 10,
     this.defense = 5,
     this.speed = 110,
-    this.attackRange = 52,
   }) : hp = maxHp,
        mp = maxMp,
        super(
@@ -34,31 +41,59 @@ class Player extends PositionComponent implements Damageable {
        );
 
   static const radius = 11.0;
-  static const attackCooldown = 0.45;
   static const invulnerableTime = 0.5;
+  static const mpRegenPerSecond = 3.0;
+  static const dodgeCooldown = 1.0;
+  static const _dodgeTime = 0.24;
+  static const _dodgeSpeed = 430.0;
+  static const _comboWindow = 0.45;
+  static const _swingTime = 0.18;
 
   TestRoom room;
   final JoystickComponent joystick;
+  final AttackStyle style;
   int maxHp;
   int maxMp;
   int attackPower;
   int defense;
   final double speed;
-  final double attackRange;
+
+  /// Keyboard movement (desktop/web playtesting).
+  final Vector2 keys = Vector2.zero();
 
   /// Body colour (cosmetic tint bought in the shop).
   Color bodyColor = const Color(0xFF8E2F2F);
 
+  /// Sprite set (e.g. `knight_m`); null = draw the plain disc.
+  String? spriteBase;
+
   int hp;
   int mp;
+  double _t = 0;
   double _shield = 0;
   double _abilityCooldown = 0;
+  double _abilityCooldownMax = 1;
   double _cooldown = 0;
+  double _sinceAttack = 9;
+  int _combo = 0;
   double _invulnerable = 0;
-  double _swingFlash = 0;
+  double _swing = 0;
+  ComboStep? _swingStep;
+  double _spin = 0;
+  double _dodge = 0;
+  double _dodgeCooldown = 0;
   double _poison = 0;
   double _poisonTick = 0;
   double _slow = 0;
+  double _mpFrac = 0;
+  bool _moving = false;
+  bool _facingLeft = false;
+
+  /// Unit vector the hero attacks towards.
+  final Vector2 aim = Vector2(1, 0);
+  final Vector2 moveDir = Vector2(1, 0);
+  final Vector2 _impulse = Vector2.zero();
+  final _trail = <Offset>[];
 
   /// Called when HP reaches 0.
   void Function()? onDeath;
@@ -68,19 +103,31 @@ class Player extends PositionComponent implements Damageable {
   bool get isPoisoned => _poison > 0;
   bool get isSlowed => _slow > 0;
   bool get shielded => _shield > 0;
+  bool get isDodging => _dodge > 0;
   double get abilityCooldownLeft => _abilityCooldown;
-  static const mpRegenPerSecond = 3.0;
-  double _mpFrac = 0;
-  bool get canAttack => !isDead && _cooldown <= 0;
+  double get abilityCooldownFraction =>
+      (_abilityCooldown / _abilityCooldownMax).clamp(0, 1);
+  double get dodgeCooldownFraction =>
+      (_dodgeCooldown / dodgeCooldown).clamp(0, 1);
+  int get comboIndex => _combo;
+  bool get canAttack => !isDead && _cooldown <= 0 && _dodge <= 0;
 
   /// Applies enemy damage (reduced by defence). Returns true if it landed.
   @override
   bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
-    if (isDead || _invulnerable > 0 || _shield > 0) return false;
-    _hurt(CombatMath.damageAfterDefense(raw, defense));
+    if (isDead || _invulnerable > 0 || _shield > 0 || _dodge > 0) return false;
+    final dmg = CombatMath.damageAfterDefense(raw, defense);
     _invulnerable = invulnerableTime;
+    if (isMounted) {
+      game.fx
+        ..text(position, '$dmg', 0xFFFF5040, size: 13)
+        ..burst(position, 0xFFB02020, count: 8);
+      game.shake(4);
+    }
+    Sfx.play('hurt', volume: 0.5);
     if (effect == HitEffect.poison) _poison = 3;
-    if (effect == HitEffect.slow) _slow = 2;
+    if (effect == HitEffect.slow) _slow = 1.6;
+    _hurt(dmg);
     return true;
   }
 
@@ -88,16 +135,26 @@ class Player extends PositionComponent implements Damageable {
   bool spendMp(int cost, double cooldown) {
     if (isDead || mp < cost || _abilityCooldown > 0) return false;
     mp -= cost;
-    _abilityCooldown = cooldown;
+    _abilityCooldown = _abilityCooldownMax = cooldown;
     return true;
   }
 
   void restoreMp(int amount) => mp = (mp + amount).clamp(0, maxMp);
 
-  /// Blocks all damage for [seconds] (Shield Wall).
+  /// Blocks all damage and reflects projectiles for [seconds].
   void shield(double seconds) => _shield = seconds;
 
-  void heal(int amount) => hp = (hp + amount).clamp(0, maxHp);
+  /// Whirlwind animation: the weapon spins around the hero.
+  void spin(double seconds) => _spin = seconds;
+
+  void heal(int amount) {
+    if (isDead) return;
+    final before = hp;
+    hp = (hp + amount).clamp(0, maxHp);
+    if (isMounted && hp > before) {
+      game.fx.text(position, '+${hp - before}', 0xFF7CE07C, size: 12);
+    }
+  }
 
   void _hurt(int amount) {
     if (isDead) return;
@@ -105,32 +162,51 @@ class Player extends PositionComponent implements Damageable {
     if (hp == 0) onDeath?.call();
   }
 
-  /// Swings at every enemy within [attackRange]. [targets] are damaged via
-  /// [hitEnemy]; returns how many were hit.
-  int attack(
-    Iterable<PositionComponent> targets,
-    void Function(PositionComponent) hitEnemy,
-  ) {
-    if (!canAttack) return 0;
-    _cooldown = attackCooldown;
-    _swingFlash = 0.12;
-    var n = 0;
-    for (final t in targets.toList()) {
-      if (t.position.distanceTo(position) <= attackRange) {
-        hitEnemy(t);
-        n++;
-      }
-    }
-    return n;
+  /// Starts the next combo step, or returns null while on cooldown.
+  ComboStep? beginAttack() {
+    if (!canAttack) return null;
+    if (_sinceAttack > _comboWindow) _combo = 0;
+    final step = style.combo[_combo];
+    _combo = (_combo + 1) % style.combo.length;
+    _cooldown = step.cooldown;
+    _sinceAttack = 0;
+    _swing = _swingTime;
+    _swingStep = step;
+    _facingLeft = aim.x < 0;
+    if (step.lunge > 0) _impulse.setFrom(aim * step.lunge);
+    return step;
+  }
+
+  /// Rolls in the movement direction, untouchable while rolling.
+  bool dodge() {
+    if (isDead || _dodge > 0 || _dodgeCooldown > 0) return false;
+    _dodge = _dodgeTime;
+    _dodgeCooldown = dodgeCooldown;
+    _impulse.setZero();
+    return true;
+  }
+
+  Vector2 get _input {
+    if (keys.length2 > 0) return keys.normalized();
+    return joystick.direction == JoystickDirection.idle
+        ? Vector2.zero()
+        : joystick.relativeDelta;
   }
 
   @override
   void update(double dt) {
     super.update(dt);
+    _t += dt;
     if (isDead) return;
-    if (_cooldown > 0) _cooldown -= dt;
-    if (_abilityCooldown > 0) _abilityCooldown -= dt;
-    if (_shield > 0) _shield -= dt;
+    _cooldown = math.max(0, _cooldown - dt);
+    if (_cooldown == 0) _sinceAttack += dt;
+    _abilityCooldown = math.max(0, _abilityCooldown - dt);
+    _dodgeCooldown = math.max(0, _dodgeCooldown - dt);
+    _shield = math.max(0, _shield - dt);
+    _swing = math.max(0, _swing - dt);
+    _spin = math.max(0, _spin - dt);
+    _invulnerable = math.max(0, _invulnerable - dt);
+    _slow = math.max(0, _slow - dt);
     if (mp < maxMp) {
       _mpFrac += mpRegenPerSecond * dt;
       final whole = _mpFrac.floor();
@@ -139,19 +215,38 @@ class Player extends PositionComponent implements Damageable {
         restoreMp(whole);
       }
     }
-    if (_invulnerable > 0) _invulnerable -= dt;
-    if (_swingFlash > 0) _swingFlash -= dt;
-    if (_slow > 0) _slow -= dt;
     if (_poison > 0) {
       _poison -= dt;
       _poisonTick += dt;
       if (_poisonTick >= 1) {
         _poisonTick = 0;
-        _hurt(2);
+        game.fx.text(position, '3', 0xFF9AD04A);
+        _hurt(3);
       }
     }
-    if (joystick.direction == JoystickDirection.idle) return;
-    final d = joystick.relativeDelta * speed * (isSlowed ? 0.5 : 1) * dt;
+
+    final input = _input;
+    _moving = input.length2 > 0.01;
+    if (_moving) {
+      moveDir.setFrom(input.normalized());
+      if (_swing <= 0 && input.x.abs() > 0.1) _facingLeft = input.x < 0;
+    }
+    if (_dodge > 0) {
+      _dodge -= dt;
+      _trail.add(Offset(position.x, position.y));
+      if (_trail.length > 6) _trail.removeAt(0);
+      _move(moveDir * (_dodgeSpeed * dt));
+    } else {
+      if (_trail.isNotEmpty) _trail.removeAt(0);
+      final pace = speed * (isSlowed ? 0.55 : 1) * (_swing > 0 ? 0.55 : 1);
+      _move(input * (pace * dt) + _impulse * dt);
+      _impulse.scale(math.max(0, 1 - 10 * dt));
+    }
+    priority = position.y.round();
+  }
+
+  void _move(Vector2 d) {
+    if (d.length2 == 0) return;
     final p = room.move(
       Offset(position.x, position.y),
       Offset(d.x, d.y),
@@ -160,44 +255,131 @@ class Player extends PositionComponent implements Damageable {
     position.setValues(p.dx, p.dy);
   }
 
+  static final _paint = Paint();
+  static final _ring = Paint()..style = PaintingStyle.stroke;
+
   @override
   void render(Canvas canvas) {
-    final c = Offset(size.x / 2, size.y / 2);
-    if (_swingFlash > 0) {
-      canvas.drawCircle(
-        c,
-        attackRange,
-        Paint()
-          ..color = const Color(0x55E0C070)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3,
+    const c = Offset(radius, radius);
+    final frames = spriteBase == null || !GameArt.ready
+        ? null
+        : GameArt.character(spriteBase!, moving: _moving && !isDead);
+    if (frames == null) {
+      canvas.drawCircle(c, radius, _paint..color = bodyColor);
+      return;
+    }
+    const feet = Offset(radius, radius * 2 + 2);
+    for (final (i, p) in _trail.indexed) {
+      GameArt.drawAnim(
+        canvas,
+        frames,
+        _t,
+        feet + Offset(p.dx - position.x, p.dy - position.y),
+        GameArt.heroScale,
+        flip: _facingLeft,
+        tint: const Color(0xFF9FC4E8),
+        alpha: 25 + i * 18,
       );
     }
-    if (_shield > 0) {
-      canvas.drawCircle(
-        c,
-        radius + 5,
-        Paint()
-          ..color = const Color(0xAA7AA8D8)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3,
+    GameArt.shadow(canvas, feet, radius);
+    if (isDead) {
+      canvas.save();
+      canvas.translate(feet.dx, feet.dy);
+      canvas.rotate(math.pi / 2);
+      GameArt.drawAnim(
+        canvas,
+        frames,
+        0,
+        const Offset(0, 8),
+        GameArt.heroScale,
+        tint: const Color(0x66000000),
+      );
+      canvas.restore();
+      return;
+    }
+    final tint = isPoisoned
+        ? const Color(0x886E8E2F)
+        : isSlowed
+        ? const Color(0x883F5E8E)
+        : (bodyColor.toARGB32() == 0xFF8E2F2F ? null : bodyColor.withAlpha(60));
+    final weaponBehind = aim.y < -0.3 && _swing > 0;
+    if (weaponBehind) _drawWeapon(canvas, c);
+    GameArt.drawAnim(
+      canvas,
+      frames,
+      _t,
+      feet,
+      GameArt.heroScale,
+      flip: _facingLeft,
+      tint: tint,
+      alpha: _invulnerable > 0 && (_invulnerable * 16).floor().isEven
+          ? 110
+          : 255,
+      fps: _moving ? 12 : 6,
+    );
+    if (!weaponBehind) _drawWeapon(canvas, c);
+    if (_shield > 0) _drawShield(canvas, c);
+  }
+
+  void _drawWeapon(Canvas canvas, Offset c) {
+    if (_dodge > 0) return;
+    final sprite = GameArt.still(style.weapon);
+    if (sprite == null) return;
+    final side = _facingLeft ? -1.0 : 1.0;
+    final aimAngle = math.atan2(aim.y, aim.x);
+    if (style.shot == HeroShotKind.arrow) {
+      // The bow always points where the next arrow goes.
+      GameArt.drawWeapon(
+        canvas,
+        sprite,
+        c + Offset(aim.x, aim.y) * 11,
+        aimAngle,
+        centred: true,
+      );
+      return;
+    }
+    var hand = c + Offset(side * 8, 6);
+    var angle = side * 0.45; // resting, blade up
+    if (_spin > 0) {
+      angle = _t * 26;
+      hand = c;
+    } else if (_swing > 0) {
+      final f = 1 - _swing / _swingTime, step = _swingStep!;
+      hand = c + Offset(aim.x, aim.y) * 8 + const Offset(0, 3);
+      angle = style.shot != null
+          ? aimAngle + math.pi / 2 - side * 0.5 * (1 - f)
+          : aimAngle +
+                math.pi / 2 +
+                (_combo.isEven ? 1 : -1) *
+                    math.min(step.halfArc, 2.2) *
+                    (2 * f - 1);
+    }
+    GameArt.drawWeapon(canvas, sprite, hand, angle);
+  }
+
+  void _drawShield(Canvas canvas, Offset c) {
+    final r = 27.0 * (1 + 0.05 * math.sin(_t * 9));
+    final centre = c - const Offset(0, 4);
+    final fading = _shield < 0.6 && (_shield * 14).floor().isEven;
+    canvas.drawCircle(
+      centre,
+      r,
+      _paint..color = Color(fading ? 0x18A0C8F0 : 0x3880B0E8),
+    );
+    _ring
+      ..color = const Color(0xDDB8DCFF)
+      ..strokeWidth = 2.5;
+    canvas.drawCircle(centre, r, _ring);
+    // Rotating rune plates.
+    _ring.strokeWidth = 5;
+    for (var i = 0; i < 4; i++) {
+      canvas.drawArc(
+        Rect.fromCircle(center: centre, radius: r),
+        _t * 2.2 + i * math.pi / 2,
+        0.5,
+        false,
+        _ring,
       );
     }
-    final blink = _invulnerable > 0 && (_invulnerable * 20).floor().isEven;
-    var color = isPoisoned ? const Color(0xFF6E8E2F) : bodyColor;
-    if (isSlowed) color = const Color(0xFF3F5E8E);
-    canvas.drawCircle(
-      c,
-      radius,
-      Paint()..color = blink ? color.withAlpha(110) : color,
-    );
-    canvas.drawCircle(
-      c,
-      radius,
-      Paint()
-        ..color = const Color(0x8A000000)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
   }
 }

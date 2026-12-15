@@ -32,8 +32,8 @@ const kAbilities = <CharacterClass, AbilityData>{
   CharacterClass.healer: AbilityData(
     kind: AbilityKind.healingAura,
     mpCost: 30,
-    cooldown: 6,
-    power: 0.30,
+    cooldown: 8,
+    power: 0.15,
     range: 0,
   ),
   CharacterClass.mage: AbilityData(
@@ -53,8 +53,8 @@ const kAbilities = <CharacterClass, AbilityData>{
   CharacterClass.tank: AbilityData(
     kind: AbilityKind.shieldWall,
     mpCost: 25,
-    cooldown: 8,
-    power: 3.0, // seconds of invulnerability at rank 1
+    cooldown: 10,
+    power: 1.7, // seconds of invulnerability at rank 1
     range: 0,
   ),
 };

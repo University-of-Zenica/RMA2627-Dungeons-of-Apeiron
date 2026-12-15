@@ -24,7 +24,7 @@ enum CharacterClass {
     defense: 6,
     speed: 150,
   ),
-  mage('Mage', 'Fireball', hp: 75, mp: 120, attack: 18, defense: 4, speed: 145),
+  mage('Mage', 'Fireball', hp: 95, mp: 120, attack: 18, defense: 6, speed: 150),
   archer(
     'Archer',
     'Multishot',

@@ -31,15 +31,28 @@ void main() {
     );
   });
 
-  test('there are 15 well-formed templates', () {
-    expect(kRoomTemplates.length, 15);
+  test('templates are well formed', () {
+    int count(TemplateKind k) =>
+        kRoomTemplates.where((t) => t.kind == k).length;
+    expect(count(TemplateKind.combat), 16);
+    expect(count(TemplateKind.boss), 4);
     for (final t in kRoomTemplates) {
-      expect(t.rows.length, RoomTemplate.interiorRows, reason: t.name);
-      for (final r in t.rows) {
-        expect(r.length, RoomTemplate.interiorCols, reason: t.name);
-      }
-      if (t.bossSuitable) {
-        expect(t.rows.join().contains('B'), isTrue, reason: t.name);
+      final all = t.rows.join();
+      expect('I'.allMatches(all).length, 1, reason: t.name);
+      expect('X'.allMatches(all).length, 2, reason: t.name);
+      expect(t.rows.first.contains('XX'), isTrue, reason: t.name);
+      expect(RegExp(r'^[#.,~^PSbtcigeBIX]+$').hasMatch(all), isTrue);
+      expect(t.rows.map((r) => r.length).toSet().length, 1, reason: t.name);
+      expect(all.contains('B'), t.kind == TemplateKind.boss, reason: t.name);
+    }
+  });
+
+  test('a run never repeats a layout and changes theme every act', () {
+    for (var seed = 0; seed < 20; seed++) {
+      final rooms = const DungeonGenerator().generate(seed).rooms;
+      expect(rooms.map((r) => r.blueprint.templateId).toSet().length, 20);
+      for (final (i, r) in rooms.indexed) {
+        expect(r.blueprint.theme.index, i ~/ 5);
       }
     }
   });
@@ -83,11 +96,10 @@ void main() {
         for (final bp in [room.blueprint, ?room.optional]) {
           final reach = _reachable(bp, bp.playerSpawn);
           expect(bp.isSolid(bp.playerSpawn.x, bp.playerSpawn.y), isFalse);
-          expect(bp.doors.length, 4);
+          expect(bp.doors.length, 2);
           for (final d in bp.doors) {
-            final adj = [TilePos(d.x + 1, d.y), TilePos(d.x - 1, d.y)];
             expect(
-              adj.any(reach.contains),
+              reach.contains(TilePos(d.x, d.y + 1)),
               isTrue,
               reason: 'seed $seed room ${bp.index} door $d',
             );

@@ -20,40 +20,59 @@ class TilePos {
 }
 
 /// Pure-data description of one room, consumed by the Flame layer.
-/// Grid legend: `#` wall, `.` floor, `D` door (opaque wall until unlocked).
+/// [grid] uses the template legend, with `D` for the exit door tiles and
+/// spawn markers replaced by floor.
 class RoomBlueprint {
   const RoomBlueprint({
     required this.index,
     required this.purpose,
     required this.templateId,
+    required this.name,
+    required this.theme,
     required this.grid,
     required this.playerSpawn,
-    required this.enemySpawns,
+    required this.waves,
     required this.bossSpawn,
     required this.decorations,
     required this.difficulty,
   });
 
-  static const cols = RoomTemplate.interiorCols + 2;
-  static const rows = RoomTemplate.interiorRows + 2;
-
   final int index;
   final RoomPurpose purpose;
   final int templateId;
+  final String name;
+  final RoomTheme theme;
   final List<String> grid;
   final TilePos playerSpawn;
-  final List<TilePos> enemySpawns;
+
+  /// Enemy spawn tiles per wave; the next wave arrives once the current one
+  /// is nearly dead.
+  final List<List<TilePos>> waves;
   final TilePos? bossSpawn;
+
+  /// Floor tiles that get harmless clutter (rubble, bones...).
   final List<TilePos> decorations;
 
   /// Multiplier for enemy stats; grows with [index].
   final double difficulty;
 
-  bool isSolid(int x, int y) {
-    if (x < 0 || y < 0 || x >= cols || y >= rows) return true;
-    final c = grid[y][x];
-    return c == '#' || c == 'D';
-  }
+  static const _solid = '#DPSbtc~';
+  static const _blocksShots = '#DPSbtc';
+
+  int get cols => grid.first.length;
+  int get rows => grid.length;
+  List<TilePos> get enemySpawns => [for (final w in waves) ...w];
+
+  String at(int x, int y) =>
+      x < 0 || y < 0 || x >= cols || y >= rows ? '#' : grid[y][x];
+
+  /// Blocks walking (the exit counts as solid until it is unlocked).
+  bool isSolid(int x, int y) => _solid.contains(at(x, y));
+
+  /// Blocks projectiles; pits do not.
+  bool blocksShots(int x, int y) => _blocksShots.contains(at(x, y));
+
+  bool isWall(int x, int y) => at(x, y) == '#' || at(x, y) == 'D';
 
   List<TilePos> get doors => [
     for (var y = 0; y < rows; y++)
@@ -79,24 +98,24 @@ class RoomBlueprint {
     return seen;
   }
 
-  /// A reachable floor tile near the room centre that is off the door
-  /// corridor, enemy spawns and decorations. Used for portals, altars, shops.
+  /// A reachable plain floor tile near the room centre, away from the
+  /// entrance and the exit. Used for portals, altars and the merchant.
   TilePos featureSpot({int skip = 0}) {
-    final taken = {...enemySpawns, ?bossSpawn, ...decorations, playerSpawn};
-    final c = TilePos(cols ~/ 2, rows ~/ 2);
+    final door = doors.first;
+    bool near(TilePos a, TilePos b) =>
+        (a.x - b.x).abs() <= 2 && (a.y - b.y).abs() <= 2;
     final spots =
         reachableFloor()
             .where(
               (t) =>
-                  !taken.contains(t) &&
-                  t.x > 3 &&
-                  t.x < cols - 4 &&
-                  (t.y - 6.5).abs() > 1,
+                  '.,'.contains(at(t.x, t.y)) &&
+                  !near(t, playerSpawn) &&
+                  !near(t, door),
             )
             .toList()
           ..sort((a, b) {
-            final da = (a.x - c.x).abs() + (a.y - c.y).abs();
-            final db = (b.x - c.x).abs() + (b.y - c.y).abs();
+            final da = (a.x - cols ~/ 2).abs() + (a.y - rows ~/ 2).abs();
+            final db = (b.x - cols ~/ 2).abs() + (b.y - rows ~/ 2).abs();
             return da != db
                 ? da.compareTo(db)
                 : a.x != b.x

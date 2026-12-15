@@ -18,11 +18,11 @@ class ShopScreen extends ConsumerWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('Shop  -  ${hero?.gold ?? 0} gold'),
+          title: Text('Shop  -  ${hero?.aperon ?? 0} Aperon'),
           bottom: const TabBar(
             tabs: [
-              Tab(text: 'Cosmetics'),
-              Tab(text: 'Buy with card'),
+              Tab(text: 'Colours'),
+              Tab(text: 'Buy Aperon'),
               Tab(text: 'Payment history'),
             ],
           ),
@@ -54,7 +54,7 @@ class _CosmeticsTab extends ConsumerWidget {
             leading: CircleAvatar(backgroundColor: c.color, radius: 12),
             title: Text(c.name),
             subtitle: Text(
-              c.goldPrice > 0 ? '${c.goldPrice} gold' : 'Premium / default',
+              c.price > 0 ? '${c.price} Aperon' : 'Premium / default',
             ),
             trailing: hero.ownedTints.contains(c.id)
                 ? (hero.tint == c.id
@@ -66,13 +66,13 @@ class _CosmeticsTab extends ConsumerWidget {
                           onPressed: () => actions.selectTint(c.id),
                           child: const Text('Equip'),
                         ))
-                : (c.goldPrice > 0
+                : (c.price > 0
                       ? FilledButton(
                           onPressed: () {
                             final err = actions.buyTint(c);
                             if (err != null) _toast(context, err);
                           },
-                          child: Text('Buy ${c.goldPrice} g'),
+                          child: Text('Buy ${c.price}'),
                         )
                       : const Text('Card only')),
           ),
@@ -88,14 +88,15 @@ class _ProductsTab extends ConsumerWidget {
     final hero = ref.watch(characterProvider)!;
     return ListView(
       children: [
-        const Padding(
-          padding: EdgeInsets.all(12),
+        Padding(
+          padding: const EdgeInsets.all(12),
           child: Text(
+            'Aperon goes to the selected hero, ${hero.name}. '
             'Sandbox payments: no real money is charged. '
             'Test cards: 4242 4242 4242 4242 (Visa), 5555 5555 5555 4444 '
             '(Mastercard), 4000 0000 0000 0002 (declined), '
             '4000 0000 0000 9995 (no funds). Any future expiry, any 3-digit CVC.',
-            style: TextStyle(color: AppColors.parchment, fontSize: 12),
+            style: const TextStyle(color: AppColors.parchment, fontSize: 12),
           ),
         ),
         for (final p in kProducts)
@@ -261,7 +262,7 @@ class _HistoryTabState extends ConsumerState<_HistoryTab> {
               ListTile(
                 dense: true,
                 title: Text(
-                  '${kProducts.firstWhere((p) => p.id == r.productId).name}  '
+                  '${productById(r.productId).name}  '
                   '\$${(r.amountCents / 100).toStringAsFixed(2)}',
                 ),
                 subtitle: Text(
@@ -273,10 +274,12 @@ class _HistoryTabState extends ConsumerState<_HistoryTab> {
                 trailing: r.status == PaymentStatus.succeeded
                     ? TextButton(
                         onPressed: () async {
-                          await ref.read(shopActionsProvider).refund(r);
+                          final error = await ref
+                              .read(shopActionsProvider)
+                              .refund(r);
                           if (!context.mounted) return;
                           setState(() => _future = _load());
-                          _toast(context, 'Refund simulated.');
+                          _toast(context, error ?? 'Refund simulated.');
                         },
                         child: const Text('Refund'),
                       )

@@ -144,18 +144,18 @@ class AuthController extends Notifier<AppUser?> {
     state = await ref
         .read(authRepositoryProvider)
         .register(username, email, password);
-    await ref.read(characterProvider.notifier).load(state!.uid);
+    await ref.read(rosterProvider.notifier).load(state!.uid);
   }
 
   Future<void> login(String email, String password) async {
     state = await ref.read(authRepositoryProvider).login(email, password);
-    await ref.read(characterProvider.notifier).load(state!.uid);
+    await ref.read(rosterProvider.notifier).load(state!.uid);
   }
 
   Future<void> logout() async {
     await ref.read(authRepositoryProvider).logout();
     state = null;
-    ref.read(characterProvider.notifier).clear();
+    ref.read(rosterProvider.notifier).clear();
   }
 }
 

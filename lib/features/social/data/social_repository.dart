@@ -238,12 +238,12 @@ class GuildActions {
     if (id == null) return;
     await ref.read(guildRepositoryProvider).leave(id);
     final h = ref.read(characterProvider)!;
-    ref.read(characterProvider.notifier).update(h.copyWith(clearGuild: true));
+    ref.read(rosterProvider.notifier).update(h.copyWith(clearGuild: true));
   }
 
   void _set(String id) {
     final h = ref.read(characterProvider)!;
-    ref.read(characterProvider.notifier).update(h.copyWith(guildId: id));
+    ref.read(rosterProvider.notifier).update(h.copyWith(guildId: id));
   }
 }
 

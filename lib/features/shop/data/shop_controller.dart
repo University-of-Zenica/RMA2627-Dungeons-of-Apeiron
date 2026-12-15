@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../game/combat/gear.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../character/domain/character_class.dart';
 import '../domain/cosmetics.dart';
@@ -9,74 +10,121 @@ final paymentGatewayProvider = Provider<PaymentGateway>(
   (_) => MockPaymentGateway(),
 );
 
-/// Applies shop results to the hero (gold, owned tints, selected tint).
+/// Purchases and changes for the selected hero: gear, colours, Aperon.
 class ShopActions {
   ShopActions(this.ref);
   final Ref ref;
 
   String get _uid => ref.read(authControllerProvider)?.uid ?? 'local';
   PlayerCharacter get _hero => ref.read(characterProvider)!;
+  void _save(PlayerCharacter h) => ref.read(rosterProvider.notifier).update(h);
 
-  /// Buys a gold-priced tint. Returns an error message or null.
+  /// Buys a tint. Returns an error message or null.
   String? buyTint(Cosmetic c) {
     final h = _hero;
     if (h.ownedTints.contains(c.id)) return 'Already owned.';
-    if (h.gold < c.goldPrice) return 'Not enough gold.';
-    ref
-        .read(characterProvider.notifier)
-        .update(
-          h.copyWith(
-            gold: h.gold - c.goldPrice,
-            ownedTints: [...h.ownedTints, c.id],
-            tint: c.id,
-          ),
-        );
+    if (h.aperon < c.price) return 'Not enough Aperon.';
+    _save(
+      h.copyWith(
+        aperon: h.aperon - c.price,
+        ownedTints: [...h.ownedTints, c.id],
+        tint: c.id,
+      ),
+    );
     return null;
   }
 
-  void selectTint(String id) =>
-      ref.read(characterProvider.notifier).update(_hero.copyWith(tint: id));
+  void selectTint(String id) => _save(_hero.copyWith(tint: id));
 
-  /// Pays by card; on success delivers the product.
+  /// Buys [item] and puts it on (unless a paused run keeps the old gear).
+  /// Returns an error message or null.
+  String? buyGear(GearItem item) {
+    final h = _hero;
+    if (!item.fits(h.characterClass)) {
+      return 'Only for the ${item.owner!.displayName}.';
+    }
+    if (h.owns(item)) return 'Already owned.';
+    if (h.bestRoom < item.reachRoom) {
+      return 'Reach room ${item.reachRoom} once to unlock this.';
+    }
+    if (h.aperon < item.price) return 'Not enough Aperon.';
+    _save(
+      h.copyWith(aperon: h.aperon - item.price, gear: [...h.gear, item.id]),
+    );
+    if (h.run == null) wear(item);
+    return null;
+  }
+
+  /// Puts on an owned [item]. Gear is fixed for a whole run, so it cannot be
+  /// swapped while one is paused.
+  String? wear(GearItem item) {
+    final h = _hero;
+    if (!h.owns(item) || !item.fits(h.characterClass)) return 'Not owned.';
+    if (h.run != null) return 'Finish or abandon the paused run first.';
+    _save(h.copyWith(worn: [..._othersThan(item.slot), item.id]));
+    return null;
+  }
+
+  String? takeOff(GearSlot slot) {
+    if (_hero.run != null) return 'Finish or abandon the paused run first.';
+    _save(_hero.copyWith(worn: _othersThan(slot)));
+    return null;
+  }
+
+  List<String> _othersThan(GearSlot slot) => [
+    for (final id in _hero.worn)
+      if (gearById(id)?.slot != slot) id,
+  ];
+
+  /// Pays by card; on success delivers the product to the selected hero.
   Future<PaymentRecord> purchase(Product p, CardDetails card) async {
-    final rec = await ref.read(paymentGatewayProvider).charge(_uid, p, card);
-    if (rec.status == PaymentStatus.succeeded) {
-      final h = _hero;
+    final id = _hero.id;
+    final rec = await ref
+        .read(paymentGatewayProvider)
+        .charge(_uid, p, card, heroId: id);
+    final h = _byId(id);
+    if (rec.status == PaymentStatus.succeeded && h != null) {
       final tint = p.tintId;
-      ref
-          .read(characterProvider.notifier)
-          .update(
-            h.copyWith(
-              gold: h.gold + p.gold,
-              ownedTints: tint != null && !h.ownedTints.contains(tint)
-                  ? [...h.ownedTints, tint]
-                  : null,
-            ),
-          );
+      _save(
+        h.copyWith(
+          aperon: h.aperon + p.aperon,
+          ownedTints: tint != null && !h.ownedTints.contains(tint)
+              ? [...h.ownedTints, tint]
+              : null,
+        ),
+      );
     }
     return rec;
   }
 
-  /// Simulated refund: takes the purchased goods back.
-  Future<void> refund(PaymentRecord rec) async {
-    await ref.read(paymentGatewayProvider).refund(_uid, rec.id);
-    final p = kProducts.firstWhere((x) => x.id == rec.productId);
-    final h = _hero;
-    final owned = [...h.ownedTints];
-    var tint = h.tint;
-    if (p.tintId != null) {
-      owned.remove(p.tintId);
-      if (tint == p.tintId) tint = 'crimson';
+  PlayerCharacter? _byId(String? id) {
+    for (final h in ref.read(rosterProvider).heroes) {
+      if (h.id == id) return h;
     }
-    ref
-        .read(characterProvider.notifier)
-        .update(
-          h.copyWith(
-            gold: (h.gold - p.gold).clamp(0, 1 << 30),
-            ownedTints: owned,
-            tint: tint,
-          ),
-        );
+    return null;
+  }
+
+  /// Simulated refund: takes the goods back from the hero that got them.
+  /// Returns an error message or null.
+  Future<String?> refund(PaymentRecord rec) async {
+    final p = productById(rec.productId);
+    final h = _byId(rec.heroId);
+    if (h != null && h.aperon < p.aperon) {
+      return '${h.name} has already spent this Aperon.';
+    }
+    await ref.read(paymentGatewayProvider).refund(_uid, rec.id);
+    if (h == null) return null;
+    _save(
+      h.copyWith(
+        aperon: h.aperon - p.aperon,
+        ownedTints: [
+          for (final t in h.ownedTints)
+            if (t != p.tintId) t,
+        ],
+        tint: h.tint == p.tintId ? 'crimson' : null,
+      ),
+    );
+    return null;
   }
 }
 

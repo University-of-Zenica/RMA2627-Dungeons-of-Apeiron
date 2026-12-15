@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/app_theme.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../character/domain/character_class.dart';
+import '../../character/presentation/pixel_art.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -13,14 +14,15 @@ class ProfileScreen extends ConsumerWidget {
     final user = ref.watch(authControllerProvider);
     final hero = ref.watch(characterProvider);
     final rows = <(String, String)>[
-      ('Username', user?.username ?? '—'),
+      ('Player', user?.username ?? '—'),
+      ('Hero', hero?.name ?? '—'),
       ('Country', hero?.country ?? '—'),
       ('Class', hero?.characterClass.displayName ?? '—'),
-      ('Level', '${hero?.level ?? '—'}'),
-      ('XP', hero == null ? '—' : '${hero.xp} / ${hero.xpToNextLevel}'),
-      ('Gold', '${hero?.gold ?? 0}'),
+      ('Highest level', '${hero?.level ?? '—'}'),
       ('Highest room reached', '${hero?.bestRoom ?? 0}'),
-      ('Bosses defeated', '0'),
+      ('Bosses defeated', '${hero?.bossesSlain ?? 0}'),
+      ('Aperon', '${hero?.aperon ?? 0}'),
+      ('Heroes', '${ref.watch(rosterProvider).heroes.length}'),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
@@ -30,13 +32,7 @@ class ProfileScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(12),
             children: [
-              if (hero != null)
-                Center(
-                  child: Text(
-                    avatarIcons[hero.avatarIndex],
-                    style: const TextStyle(fontSize: 40),
-                  ),
-                ),
+              if (hero != null) Center(child: HeroPortrait(hero, size: 72)),
               for (final (label, value) in rows)
                 ListTile(
                   dense: true,

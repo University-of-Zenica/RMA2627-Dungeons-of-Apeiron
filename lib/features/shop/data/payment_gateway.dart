@@ -6,25 +6,31 @@ class Product {
     this.id,
     this.name,
     this.priceCents, {
-    this.gold = 0,
+    this.aperon = 0,
     this.tintId,
   });
   final String id;
   final String name;
   final int priceCents;
-  final int gold;
+  final int aperon;
   final String? tintId;
 
   String get price => '\$${(priceCents / 100).toStringAsFixed(2)}';
 }
 
 const kProducts = [
-  Product('gold_500', '500 Gold', 99, gold: 500),
-  Product('gold_1500', '1500 Gold', 249, gold: 1500),
-  Product('gold_4000', '4000 Gold', 499, gold: 4000),
+  Product('aperon_50', '50 Aperon', 99, aperon: 50),
+  Product('aperon_160', '160 Aperon', 249, aperon: 160),
+  Product('aperon_400', '400 Aperon', 499, aperon: 400),
   Product('tint_royal', 'Premium tint: Royal Gold', 199, tintId: 'royal'),
   Product('tint_shadow', 'Premium tint: Shadow Black', 199, tintId: 'shadow'),
 ];
+
+/// Old receipts may name products that are no longer sold.
+Product productById(String id) => kProducts.firstWhere(
+  (p) => p.id == id,
+  orElse: () => Product(id, 'Retired product', 0),
+);
 
 enum PaymentStatus { succeeded, failed, refunded }
 
@@ -38,6 +44,7 @@ class PaymentRecord {
     required this.last4,
     required this.time,
     this.failureReason,
+    this.heroId,
   });
   final String id;
   final String productId;
@@ -48,6 +55,9 @@ class PaymentRecord {
   final DateTime time;
   final String? failureReason;
 
+  /// The hero that received the goods.
+  final String? heroId;
+
   PaymentRecord copyWith({PaymentStatus? status}) => PaymentRecord(
     id: id,
     productId: productId,
@@ -57,6 +67,7 @@ class PaymentRecord {
     last4: last4,
     time: time,
     failureReason: failureReason,
+    heroId: heroId,
   );
 
   Map<String, dynamic> toMap() => {
@@ -68,6 +79,7 @@ class PaymentRecord {
     'last4': last4,
     'time': time.millisecondsSinceEpoch,
     'failureReason': failureReason,
+    'heroId': heroId,
   };
 
   static PaymentRecord fromMap(Map<String, dynamic> m) => PaymentRecord(
@@ -79,6 +91,7 @@ class PaymentRecord {
     last4: m['last4'] as String,
     time: DateTime.fromMillisecondsSinceEpoch((m['time'] as num).toInt()),
     failureReason: m['failureReason'] as String?,
+    heroId: m['heroId'] as String?,
   );
 }
 
@@ -99,7 +112,12 @@ class PaymentException implements Exception {
 abstract class PaymentGateway {
   /// Charges the card. Declines are returned as a `failed` record;
   /// malformed input throws [PaymentException].
-  Future<PaymentRecord> charge(String uid, Product product, CardDetails card);
+  Future<PaymentRecord> charge(
+    String uid,
+    Product product,
+    CardDetails card, {
+    String? heroId,
+  });
   Future<PaymentRecord> refund(String uid, String paymentId);
   Future<List<PaymentRecord>> history(String uid);
 }
@@ -192,8 +210,9 @@ class MockPaymentGateway implements PaymentGateway {
   Future<PaymentRecord> charge(
     String uid,
     Product product,
-    CardDetails card,
-  ) async {
+    CardDetails card, {
+    String? heroId,
+  }) async {
     final digits = card.number.replaceAll(RegExp(r'\s'), '');
     if (!RegExp(r'^\d{16}$').hasMatch(digits) || !luhn(digits)) {
       throw PaymentException('Invalid card number.');
@@ -229,6 +248,7 @@ class MockPaymentGateway implements PaymentGateway {
       last4: digits.substring(12),
       time: now,
       failureReason: failure,
+      heroId: heroId,
     );
     final all = [record, ...await _log.load(uid)];
     await _log.save(uid, all);

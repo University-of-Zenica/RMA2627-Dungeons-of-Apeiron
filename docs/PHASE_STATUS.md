@@ -12,7 +12,8 @@
 | 7 | Firebase auth and persistence | ✅ Done (needs console check) |
 | 8 | Shop, payments, guilds, leaderboards | ✅ Done (Firestore rules/console check) |
 | 9 | Multiplayer (2-player co-op) | ✅ Done (needs Realtime DB console setup) |
-| 10 | Polish and delivery | 🚧 In progress (art + audio done; balance, release build left) |
+| 10 | Polish and delivery | ✅ Done (phone playtest left) |
+| 11 | Endless dungeon, gear and Aperon | ✅ Done (phone playtest left) |
 
 ## Phase 0 audit (2026-12-05)
 - Folder was empty; new Flutter project created (`ba.apeiron.dungeons_of_apeiron`), git initialised.
@@ -82,3 +83,13 @@ Playtest rework (2026-12-14):
 - Each single-player run uses a new seed.
 - Balance was tuned with a throwaway bot (20 runs, 5 classes): the careful bot won 13, the careless one 6.
 Left: human playtest (difficulty, performance, co-op) and a release APK check on a real phone.
+
+## Phase 11 delivered (2026-12-15)
+- Dungeon: endless (`DungeonPlan.room(i)`, built on demand). Bundles of 10 rooms share a theme and a `DungeonPalette`; boss every 10th room, superboss every 50th; 62 layouts (50 combat). The merchant has a room of its own behind each boss that is not numbered.
+- Monsters: 30 types, 10 bosses (`bosses.dart`), 5 superbosses, tinted by the bundle's palette. Sprites from dt2 and the new CC0 pack in `assets/images/tc/`. They doze 2 s after you enter (until you attack); unskippable intros of 2 s / 5 s for bosses / superbosses.
+- Heroes: a roster of up to 8 (`users/{uid}.heroes`, `activeHero`; the old single `hero` field is migrated). Screens: Heroes and Armory.
+- Economy: gold is run-only and buys utility items. Aperon (`AperonRules`): +1 per room past 10, +5 boss, +25 superboss, kept on death, spent on gear and colours; the card shop sells Aperon. Better gear also needs "Reach room X". Damage reduction is capped at 60%.
+- Runs: always start at room 1; paused runs (`RunSave`) are stored after each boss and at the merchant. Leaving elsewhere warns and ends the run. Gear is locked while a run is paused. Co-op quitting is unchanged.
+- Balance from a throwaway bot (reached room): starter gear 10-23, cheap gear 25-49, mid gear 35-70, best gear 78 and beyond.
+- Known limit: if the app is killed mid-run, the run continues from the last boss instead of being lost.
+Left: human playtest on a phone (difficulty, performance, co-op).

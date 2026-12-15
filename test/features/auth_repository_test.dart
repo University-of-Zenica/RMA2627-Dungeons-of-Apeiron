@@ -1,5 +1,6 @@
 import 'package:dungeons_of_apeiron/features/auth/data/auth_repository.dart';
 import 'package:dungeons_of_apeiron/features/character/domain/character_class.dart';
+import 'package:dungeons_of_apeiron/game/combat/run_save.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -33,19 +34,40 @@ void main() {
     const hero = PlayerCharacter(
       name: 'Aldric',
       characterClass: CharacterClass.mage,
-      avatarIndex: 2,
       country: 'Croatia',
       level: 4,
-      xp: 30,
-      gold: 99,
+      aperon: 99,
+      worn: ['coin'],
+      run: RunSave(
+        seed: 8,
+        room: 19,
+        xp: 1,
+        gold: 2,
+        hp: 3,
+        mp: 4,
+        kills: 5,
+        items: {'heal': 2},
+      ),
     );
     final back = PlayerCharacter.fromMap(hero.toMap());
     expect(back.characterClass, CharacterClass.mage);
-    expect(back.gold, 99);
+    expect(back.aperon, 99);
+    expect(back.worn, ['coin']);
+    expect(back.run!.toMap(), hero.run!.toMap());
     final repo = LocalCharacterRepository();
-    await repo.save('u1', hero);
-    expect((await repo.load('u1'))?.name, 'Aldric');
-    expect(await repo.load('u2'), isNull);
+    await repo.save('u1', const HeroRoster([hero]));
+    expect((await repo.load('u1')).active?.name, 'Aldric');
+    expect((await repo.load('u2')).heroes, isEmpty);
+  });
+
+  test('an account with the old single hero is migrated', () {
+    final r = HeroRoster.fromUser({
+      'hero': {'name': 'Old', 'class': 'tank', 'gold': 50, 'bestRoom': 9},
+    });
+    expect(r.active!.name, 'Old');
+    expect(r.active!.bestRoom, 9);
+    expect(r.active!.aperon, 0);
+    expect(HeroRoster.fromUser(null).heroes, isEmpty);
   });
 
   test('five classes with distinct abilities', () {

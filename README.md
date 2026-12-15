@@ -1,22 +1,27 @@
 # Dungeons of Apeiron
 
 2D top-down medieval fantasy roguelite dungeon crawler for Android, built with Flutter and Flame.
-Fight through a seeded, 20-room dungeon, beat a boss every fifth room, grow your hero and
-take a friend along in 2-player co-op.
+Descend through an endless, seeded dungeon, beat a boss every tenth room and a superboss every
+fiftieth, spend what you earn on gear and take a friend along in 2-player co-op.
 
 ## Features
-- **Heroes:** 5 classes (Warrior, Healer, Mage, Archer, Tank), each with its own stats and one
-  ability (Whirlwind, Healing Aura, Fireball, Multishot, Shield Wall) that ranks up every 3 levels.
-- **Dungeon:** 23 hand-drawn room layouts in four acts (Crypt, Drowned Halls, Arcane Library, Ember
-  Forge), seeded generation (same seed = same dungeon), torch lighting, spikes, water and lava,
-  optional side rooms (treasure, shrine, challenge) and a merchant after each boss.
-- **Combat:** a weapon combo per class, dodge roll, critical hits; 8 enemy types over 5 behaviours
-  (chase, leap, kite, dash, explode) arriving in waves, elite variants, poison/slow effects and 4
-  bosses with their own telegraphed moves and an enraged second half.
-- **RPG systems:** XP and levels, HP/MP, 12 equipment items in 4 tiers, loot drops, dungeon shop.
+- **Heroes:** up to 8 heroes per account, 5 classes (Warrior, Healer, Mage, Archer, Tank), each with
+  its own weapon combos and one ability that ranks up every 3 levels. Progress, Aperon and gear
+  belong to one hero only.
+- **Dungeon:** endless and different every run. 50 combat layouts plus boss arenas and side rooms,
+  in bundles of ten that share a theme and a random colour palette. A merchant's room follows every
+  boss.
+- **Enemies:** 30 monster types over 11 behaviours (chase, leap, kite, dash, explode, blink, summon,
+  heal, lob, turret, slam) arriving in waves, elite variants, 10 bosses and 5 superbosses with their
+  own telegraphed moves and entrances. Monsters doze for two seconds when you enter a room.
+- **Gear:** 6 weapons and 8 armors per class and 12 trinkets, bought with **Aperon** in the Armory
+  before a run and worn for the whole run. Aperon is earned past room 10 and kept after death.
+- **Run items:** potions, bombs and charms found as loot or bought with gold, which lasts one run.
+- **Safe exits:** after every boss and at the merchant a run can be paused and continued later.
+  Leaving anywhere else ends it.
 - **Online:** Firebase email/password accounts, cloud-saved heroes, guilds and leaderboards
   (global, country, guild).
-- **Shop:** hero tint cosmetics, gold packs and premium tints bought through a **sandbox mock
+- **Shop:** hero colours for Aperon; Aperon packs and premium colours bought through a **sandbox mock
   payment gateway** (no real money; test cards and refunds supported).
 - **Co-op:** 2 players over Firebase Realtime Database, host-authoritative, joined with a
   5-letter room code.
@@ -54,11 +59,11 @@ repositories and need no configuration.
 
 ## Controls
 Joystick (bottom left) to move, red button to attack (hold to keep attacking), blue SKILL button,
-green DODGE button, backpack button for inventory. Red markings on the floor show where an attack
+green DODGE button, backpack button for the bag, item slots at the bottom (tap to use). Red markings on the floor show where an attack
 will land. Beat every wave to open the door at the top of the room, then walk through it.
 
 In a browser (`flutter run -d chrome -t lib/main_local.dart`, no Firebase needed): WASD or arrows to
-move, J attack, K skill, Space dodge.
+move, J attack, K skill, Space dodge, 1-6 items.
 
 ## Project layout
 ```
@@ -68,13 +73,15 @@ lib/game/                Flame game code (no Firebase / go_router imports)
 lib/game/generation/     pure-Dart seeded dungeon generator
 lib/game/coop/           co-op link and transport interface
 lib/game/art/            sprite loading and sound helpers
-assets/                  sprites (dt2) and sound effects
+assets/                  sprites (dt2, tc) and sound effects
 test/                    mirrors lib/
 docs/                    plan, architecture, requirements traceability, phase status
 ```
 
 ## Credits and licences
 - Pixel art: **Dungeon Tileset II** by 0x72, CC0 1.0 (`assets/images/dt2/`, licence README included).
+- Pixel art: **Tiny Creatures** by Clint Bellanger, CC0 1.0 (`assets/images/tc/`, from OpenGameArt;
+  cropped, the boss sprites enlarged).
 - Sound effects and ambient loop: synthesised for this project, no third-party audio.
 - Built with Flutter, Flame, Riverpod, go_router and Firebase.
 

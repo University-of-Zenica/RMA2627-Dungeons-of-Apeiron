@@ -30,7 +30,34 @@ void main() {
     await tester.tap(find.text('Create Hero'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Aldric, Level 1 Mage'), findsOneWidget);
+    expect(find.text('Aldric'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // The new screens fit a phone without overflowing.
+    Future<void> visit(String button, List<String> shows) async {
+      await tester.ensureVisible(find.text(button));
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+      for (final text in shows) {
+        expect(find.textContaining(text), findsWidgets, reason: button);
+      }
+      expect(tester.takeException(), isNull, reason: button);
+    }
+
+    Future<void> back() async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    await visit('Heroes', ['Aldric', 'New hero', 'Best room 0']);
+    await back();
+    await visit('Shop', ['0 Aperon', 'Colours']);
+    await back();
+    await visit('Armory', ['Equipped', 'Attack']);
+    for (final tab in ['Armor', 'Trinkets']) {
+      await tester.tap(find.widgetWithText(Tab, tab));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: tab);
+    }
   });
 }

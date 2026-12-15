@@ -7,6 +7,8 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../game_helpers.dart';
+
 Future<void> _frames(WidgetTester t, int n) async {
   for (var i = 0; i < n; i++) {
     await t.pump(const Duration(milliseconds: 60));
@@ -30,7 +32,7 @@ void main() {
       seed: 7,
       attackPower: 999,
       coop: CoopLink(role: CoopRole.guest, transport: b),
-      onCoopEnd: ({required victory}) => ended = true,
+      onCoopEnd: () => ended = true,
     );
     await tester.pumpWidget(
       Directionality(
@@ -75,10 +77,7 @@ void main() {
 
   testWidgets('host clearing the room unlocks the guest doors', (tester) async {
     await start(tester);
-    for (final e in host.enemies.toList()) {
-      e.position.setFrom(host.player.position);
-    }
-    host.attack();
+    clearRoom(host);
     await _frames(tester, 8);
     expect(host.phase, RoomPhase.unlocked);
     expect(guest.phase, RoomPhase.unlocked);
@@ -89,10 +88,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    for (final e in host.enemies.toList()) {
-      e.position.setFrom(host.player.position);
-    }
-    host.attack();
+    clearRoom(host);
     await _frames(tester, 8);
     guest.player.position.setValues(
       guest.room.exit.center.dx,

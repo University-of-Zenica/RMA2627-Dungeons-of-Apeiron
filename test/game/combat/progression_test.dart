@@ -1,26 +1,15 @@
 import 'package:dungeons_of_apeiron/game/apeiron_game.dart';
 import 'package:dungeons_of_apeiron/game/combat/progression.dart';
-import 'package:dungeons_of_apeiron/game/combat/shop.dart';
+import 'package:dungeons_of_apeiron/game/combat/run_save.dart';
+import 'package:dungeons_of_apeiron/game/combat/utility_items.dart';
 import 'package:dungeons_of_apeiron/game/components/pickup.dart';
 import 'package:dungeons_of_apeiron/game/generation/dungeon_generator.dart';
 import 'package:dungeons_of_apeiron/game/generation/seeded_random.dart';
-import 'package:flame/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Kills every wave of the current room.
-Future<void> _clearRoom(WidgetTester tester, ApeironGame game) async {
-  for (var i = 0; i < 80 && game.phase == RoomPhase.combat; i++) {
-    for (final e in game.enemies.toList()) {
-      e.position.setFrom(game.player.position);
-    }
-    game.player.hp = game.player.maxHp;
-    game.attack();
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-}
+import '../game_helpers.dart';
 
 void main() {
-  sideRoomTests();
   test('levels follow the XP curve', () {
     expect(Progression.levelForXp(0), 1);
     expect(Progression.levelForXp(39), 1);
@@ -29,40 +18,53 @@ void main() {
     expect(Progression.xpForLevel(4), 240);
   });
 
-  test('loot is deterministic and bosses always drop gold', () {
-    final a = LootTable.roll(SeededRandom(5), boss: false);
-    final b = LootTable.roll(SeededRandom(5), boss: false);
-    expect(a?.kind, b?.kind);
-    expect(a?.amount, b?.amount);
-    final boss = LootTable.roll(SeededRandom(1), boss: true, room: 4);
-    expect(boss?.kind, LootKind.gold);
+  test('loot is deterministic and only hearts, gold and utility items', () {
+    for (var s = 0; s < 300; s++) {
+      final a = LootTable.roll(SeededRandom(s), room: 4);
+      final b = LootTable.roll(SeededRandom(s), room: 4);
+      expect(a?.kind, b?.kind);
+      expect(a?.amount, b?.amount);
+      expect(a?.item?.id, b?.item?.id);
+      expect(a?.kind, isNot(LootKind.blessing));
+    }
   });
 
-  test('a boss is chosen for every fifth room, cycling through four', () {
-    expect(bossForRoom(4).id, 'boss_warden');
-    expect(bossForRoom(9).id, 'boss_widow');
-    expect(bossForRoom(19).id, 'boss_drake');
+  test('Aperon starts after room 10', () {
+    expect(AperonRules.forRoom(10), 0);
+    expect(AperonRules.forRoom(11), 1);
+  });
+
+  test('the merchant always sells healing and mana, seven kinds', () {
+    for (var seed = 0; seed < 50; seed++) {
+      final ids = merchantStock(seed, 9).map((i) => i.id).toSet();
+      expect(ids.length, 7);
+      expect(ids, containsAll(['heal', 'heal2', 'mana']));
+    }
+  });
+
+  test('the bag holds six kinds in limited stacks', () {
+    final bag = Bag();
+    final heal = utilityById('heal')!;
+    for (var i = 0; i < heal.stack; i++) {
+      expect(bag.add(heal), isTrue);
+    }
+    expect(bag.add(heal), isFalse);
+    for (final i in kUtilityItems.skip(1).take(5)) {
+      expect(bag.add(i), isTrue);
+    }
+    expect(bag.add(kUtilityItems[6]), isFalse);
+    expect(bag.take('heal'), isTrue);
+    expect(bag.countOf('heal'), heal.stack - 1);
   });
 
   testWidgets('clearing a room and walking out loads the next one', (
     tester,
   ) async {
-    final game = ApeironGame(attackPower: 999);
-    await tester.pumpWidget(GameWidget(game: game));
-    await tester.pump();
-    await tester.pump();
-
-    await _clearRoom(tester, game);
+    final game = ApeironGame();
+    await startGame(tester, game);
+    clearRoom(game);
     expect(game.phase, RoomPhase.unlocked);
-    expect(game.roomIndex, 0);
-
-    game.player.position.setValues(
-      game.room.exit.center.dx,
-      game.room.exit.center.dy,
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
-
+    leaveRoom(game);
     expect(game.roomIndex, 1);
     // Regression: new rooms used to count as cleared on arrival, which
     // opened the doors and froze every enemy.
@@ -73,49 +75,44 @@ void main() {
     expect(game.xpEarned, greaterThan(0));
   });
 
-  testWidgets('the fifth room spawns a boss', (tester) async {
-    final game = ApeironGame();
-    await tester.pumpWidget(GameWidget(game: game));
-    await tester.pump();
-    await tester.pump();
-    game.roomIndex = 3;
-    game.phase = RoomPhase.unlocked;
-    game.player.position.setValues(
-      game.room.exit.center.dx,
-      game.room.exit.center.dy,
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(game.roomIndex, 4);
-    expect(game.enemies.any((e) => e.isBoss), isTrue);
-  });
-}
+  testWidgets('buying costs gold; items work and are used up', (tester) async {
+    final game = ApeironGame(seed: 3);
+    await startGame(tester, game);
+    final heal = utilityById('heal')!;
+    expect(game.buy(heal), isFalse);
+    game.gold = 1000;
+    expect(game.buy(heal), isTrue);
+    expect(game.gold, 1000 - heal.priceAt(0));
 
-void sideRoomTests() {
-  testWidgets('side room portal, shrine blessing and merchant purchase', (
-    tester,
-  ) async {
-    // Find a seed whose first optional room is a shrine / any optional room.
-    final game = ApeironGame(attackPower: 999, seed: 3);
-    await tester.pumpWidget(GameWidget(game: game));
-    await tester.pump();
-    await tester.pump();
+    expect(game.useItem('heal'), isFalse, reason: 'already healthy');
+    game.player.hp = 10;
+    expect(game.useItem('heal'), isTrue);
+    expect(game.player.hp, 40);
+    expect(game.bag.countOf('heal'), 0);
 
-    game.gold = 100;
-    final before = game.player.attackPower;
-    expect(game.buy(kShopItems[2]), isTrue); // whetstone
-    expect(game.player.attackPower, before + 3);
-    expect(game.gold, 40);
-    expect(game.buy(kShopItems[2]), isFalse);
+    for (final id in ['fury', 'stone', 'smoke', 'frost', 'fire']) {
+      game.bag.add(utilityById(id)!);
+      expect(game.useItem(id), isTrue, reason: id);
+    }
+    expect(game.player.fury, closeTo(1.4, 1e-9));
+    expect(game.player.barrier, 40);
+    expect(game.calm, isTrue);
+    game.player.takeDamage(30);
+    expect(game.player.hp, 40, reason: 'stoneskin absorbs the hit');
 
-    game.collect(const LootDrop(LootKind.blessing, 3));
-    expect(game.player.attackPower, before + 6);
+    game.bag.add(utilityById('phoenix')!);
+    run(game, 1);
+    game.player.takeDamage(100000);
+    expect(game.player.isDead, isFalse);
+    expect(game.player.hp, 50);
+    expect(game.bag.countOf('phoenix'), 0);
   });
 
   test('feature spots are reachable and off the door corridor', () {
-    const gen = DungeonGenerator();
-    for (final room in gen.generate(2).rooms) {
-      for (final bp in [room.blueprint, ?room.optional]) {
+    final plan = const DungeonGenerator().generate(2);
+    for (var i = 0; i < 60; i++) {
+      final room = plan.room(i);
+      for (final bp in [room.blueprint, ?room.optional, ?room.shop]) {
         final reach = bp.reachableFloor();
         final spot = bp.featureSpot();
         expect(reach.contains(spot), isTrue);
@@ -124,52 +121,27 @@ void sideRoomTests() {
     }
   });
 
-  testWidgets('portal leads into the side room and back to the next room', (
+  testWidgets('portal leads into the side room and on to the next room', (
     tester,
   ) async {
-    var seed = 1;
-    late ApeironGame game;
-    // Pick a seed where room 1..3 has an optional room.
-    for (; seed < 50; seed++) {
-      final p = const DungeonGenerator().generate(seed);
-      if (p.rooms[0].optional != null) break;
+    final game = ApeironGame(seed: 1);
+    await startGame(tester, game);
+    var idx = 1;
+    while (game.plan.room(idx).optional == null) {
+      idx++;
     }
-    game = ApeironGame(attackPower: 999, seed: seed);
-    await tester.pumpWidget(GameWidget(game: game));
-    await tester.pump();
-    await tester.pump();
-    // Room 0 never has a side room; skip ahead to a room that does.
-    final idx = game.plan.rooms.indexWhere((r) => r.optional != null);
-    expect(idx, greaterThan(0));
-    game.roomIndex = idx - 1;
-    game.player.position.setValues(
-      game.room.exit.center.dx,
-      game.room.exit.center.dy,
-    );
-    game.phase = RoomPhase.unlocked;
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
+    jumpTo(game, idx);
     expect(game.roomIndex, idx);
-
-    await _clearRoom(tester, game);
-    expect(game.phase, RoomPhase.unlocked);
-
-    await tester.pump(const Duration(milliseconds: 16));
+    clearRoom(game);
+    run(game, 0.1);
     final portal = game.world.children.whereType<Trigger>().single;
     game.player.position.setFrom(portal.position);
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
+    run(game, 0.1);
     expect(game.inSideRoom, isTrue);
-    expect(game.blueprint.purpose, game.plan.rooms[idx].optional!.purpose);
+    expect(game.blueprint.purpose, game.plan.room(idx).optional!.purpose);
 
-    // Finish the side room, leave: next main room.
-    await _clearRoom(tester, game);
-    game.player.position.setValues(
-      game.room.exit.center.dx,
-      game.room.exit.center.dy,
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
+    clearRoom(game);
+    leaveRoom(game);
     expect(game.inSideRoom, isFalse);
     expect(game.roomIndex, idx + 1);
   });

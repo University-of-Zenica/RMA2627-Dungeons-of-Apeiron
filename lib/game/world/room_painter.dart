@@ -1,11 +1,13 @@
 import 'dart:ui';
 
 import '../art/game_art.dart';
+import '../generation/palette.dart';
 import '../generation/room_blueprint.dart';
 import '../generation/room_templates.dart';
 import '../generation/seeded_random.dart';
 
-/// Colours and mood of one act.
+/// Colours and mood of a room: the bundle's random palette plus what its
+/// building style fixes (lava is always lava).
 class ThemeLook {
   const ThemeLook({
     required this.floor,
@@ -38,98 +40,47 @@ class ThemeLook {
   /// Torch colour, darkness colour (with alpha), floating dust colour.
   final int light, ambient, banner, mote;
   final List<String> clutter;
-}
 
-const kThemeLooks = <RoomTheme, ThemeLook>{
-  RoomTheme.crypt: ThemeLook(
-    floor: 0xFF4B4F5E,
-    floorLight: 0xFF5F6475,
-    floorDark: 0xFF3A3D4A,
-    grout: 0xFF272932,
-    edgeFloor: 0xFF3D3B42,
-    inlay: 0xFF6A5560,
-    wallTop: 0xFF3B2F2B,
-    wallTopDark: 0xFF2A211F,
-    trim: 0xFFA89C84,
-    trimDark: 0xFF6B614F,
-    brick: 0xFF6A6250,
-    brickLight: 0xFF857B62,
-    brickDark: 0xFF453F36,
-    pit: 0xFF0A0A10,
-    pitLight: 0xFF1C1D28,
-    light: 0xFFFFA84A,
-    ambient: 0x80080A1A,
-    banner: 0xFF7E2A2E,
-    mote: 0x40C8CCE0,
-    clutter: ['rubble', 'bones', 'planks', 'rubble', 'web'],
-  ),
-  RoomTheme.drowned: ThemeLook(
-    floor: 0xFF46584F,
-    floorLight: 0xFF5C7163,
-    floorDark: 0xFF35453F,
-    grout: 0xFF222D2A,
-    edgeFloor: 0xFF39453A,
-    inlay: 0xFF52705E,
-    wallTop: 0xFF2B3630,
-    wallTopDark: 0xFF1D2622,
-    trim: 0xFF93A087,
-    trimDark: 0xFF566250,
-    brick: 0xFF52634F,
-    brickLight: 0xFF6B7E62,
-    brickDark: 0xFF334036,
-    pit: 0xFF16424C,
-    pitLight: 0xFF3A8A92,
-    light: 0xFF8CE8A0,
-    ambient: 0x80061614,
-    banner: 0xFF2E6A54,
-    mote: 0x5090E8C0,
-    clutter: ['mushrooms', 'rubble', 'bones', 'mushrooms', 'web'],
-  ),
-  RoomTheme.library: ThemeLook(
-    floor: 0xFF55485E,
-    floorLight: 0xFF6C5C77,
-    floorDark: 0xFF42384B,
-    grout: 0xFF2B2433,
-    edgeFloor: 0xFF45384A,
-    inlay: 0xFF7C3A48,
-    wallTop: 0xFF35283B,
-    wallTopDark: 0xFF251B2B,
-    trim: 0xFFB59A72,
-    trimDark: 0xFF6E5840,
-    brick: 0xFF63506A,
-    brickLight: 0xFF7F6886,
-    brickDark: 0xFF3F3247,
-    pit: 0xFF0C0818,
-    pitLight: 0xFF4A2E80,
-    light: 0xFFFFC070,
-    ambient: 0x78100820,
-    banner: 0xFF4A3A90,
-    mote: 0x70C8A0FF,
-    clutter: ['books', 'books', 'web', 'rubble', 'planks'],
-  ),
-  RoomTheme.forge: ThemeLook(
-    floor: 0xFF4A4143,
-    floorLight: 0xFF60545A,
-    floorDark: 0xFF382F32,
-    grout: 0xFF221B1D,
-    edgeFloor: 0xFF3C3030,
-    inlay: 0xFF703A28,
-    wallTop: 0xFF2F2322,
-    wallTopDark: 0xFF1F1616,
-    trim: 0xFF9C7A66,
-    trimDark: 0xFF5C4238,
-    brick: 0xFF664640,
-    brickLight: 0xFF855A4E,
-    brickDark: 0xFF3E2A28,
-    pit: 0xFFB83A10,
-    pitLight: 0xFFFFC040,
-    light: 0xFFFF8A38,
-    ambient: 0x78140604,
-    banner: 0xFFA0461C,
-    mote: 0x90FF9040,
-    clutter: ['ingots', 'rubble', 'planks', 'bones', 'rubble'],
-  ),
-};
+  factory ThemeLook.of(RoomTheme theme, DungeonPalette p) {
+    final (int pit, int pitLight) = switch (theme) {
+      RoomTheme.forge => (0xFFB83A10, 0xFFFFC040),
+      RoomTheme.drowned || RoomTheme.grotto => (
+        DungeonPalette.hsl(p.floorHue * 0.3 + 135, 0.45, 0.17),
+        DungeonPalette.hsl(p.floorHue * 0.3 + 130, 0.4, 0.42),
+      ),
+      _ => (p.pit, p.pitLight),
+    };
+    return ThemeLook(
+      floor: p.floor,
+      floorLight: p.floorLight,
+      floorDark: p.floorDark,
+      grout: p.grout,
+      edgeFloor: p.edgeFloor,
+      inlay: p.inlay,
+      wallTop: p.wallTop,
+      wallTopDark: p.wallTopDark,
+      trim: p.trim,
+      trimDark: p.trimDark,
+      brick: p.brick,
+      brickLight: p.brickLight,
+      brickDark: p.brickDark,
+      pit: pit,
+      pitLight: pitLight,
+      light: p.light,
+      ambient: p.ambient,
+      banner: p.banner,
+      mote: (p.mote & 0xFFFFFF) | 0x60000000,
+      clutter: switch (theme) {
+        RoomTheme.crypt => const ['rubble', 'bones', 'bones', 'planks', 'web'],
+        RoomTheme.drowned => const ['mushrooms', 'rubble', 'bones', 'web'],
+        RoomTheme.library => const ['books', 'books', 'web', 'rubble'],
+        RoomTheme.forge => const ['ingots', 'rubble', 'planks', 'ingots'],
+        RoomTheme.prison => const ['bones', 'planks', 'web', 'bones'],
+        RoomTheme.grotto => const ['mushrooms', 'mushrooms', 'rubble'],
+      },
+    );
+  }
+}
 
 /// A light source in world units of the 16 px artwork.
 class RoomLight {
@@ -145,7 +96,7 @@ class RoomLight {
 /// image at 16 px per tile, so drawing a room costs a single image per frame.
 class RoomPainter {
   RoomPainter(this.bp, int seed)
-    : look = kThemeLooks[bp.theme]!,
+    : look = ThemeLook.of(bp.theme, bp.palette),
       _r = SeededRandom.derived(seed, [bp.index, bp.templateId, 5150]);
 
   static const t = 16.0;
@@ -264,7 +215,8 @@ class RoomPainter {
         }
       }
     }
-    if (bp.theme == RoomTheme.drowned && _r.nextInt(5) == 0) {
+    final damp = bp.theme == RoomTheme.drowned || bp.theme == RoomTheme.grotto;
+    if (damp && _r.nextInt(5) == 0) {
       for (var i = 0; i < 7; i++) {
         _rect(
           x + _r.nextInt(14),
@@ -287,7 +239,11 @@ class RoomPainter {
   void _paintPit(int tx, int ty) {
     final x = tx * t, y = ty * t;
     _rect(x, y, t, t, look.pit);
-    final liquid = bp.theme == RoomTheme.drowned || bp.theme == RoomTheme.forge;
+    final liquid = const {
+      RoomTheme.drowned,
+      RoomTheme.grotto,
+      RoomTheme.forge,
+    }.contains(bp.theme);
     for (var i = 0; i < (liquid ? 4 : 2); i++) {
       _rect(
         x + _r.nextInt(12),
@@ -435,6 +391,21 @@ class RoomPainter {
           case 3 when bp.theme == RoomTheme.drowned:
             _rect(px + 6, py + 4, 3, 2, 0xFF1C2420);
             _rect(px + 7, py + 6, 1, 10, 0xFF5AB0A8);
+          case 3 || 4 when bp.theme == RoomTheme.prison:
+            // Hanging chains.
+            for (final cx in const [4, 11]) {
+              for (var i = 0; i < 4 + _r.nextInt(2); i++) {
+                _rect(px + cx, py + 3 + i * 2.5, 2, 2, 0xFF7A7E8A);
+                _rect(px + cx, py + 3 + i * 2.5, 1, 1, 0xFFA8ACB8);
+              }
+            }
+          case 3 || 4 when bp.theme == RoomTheme.grotto:
+            // Roots and vines.
+            for (var i = 0; i < 4; i++) {
+              final len = 4 + _r.nextInt(8);
+              _rect(px + 1 + i * 4, py + 2, 1, len, 0xFF3D6234);
+              _rect(px + 2 + i * 4, py + len - 1, 1, 2, 0xFF5C8A4A);
+            }
         }
       }
     }

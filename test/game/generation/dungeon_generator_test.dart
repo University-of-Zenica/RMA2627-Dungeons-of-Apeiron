@@ -1,130 +1,148 @@
 import 'package:dungeons_of_apeiron/game/generation/dungeon_generator.dart';
+import 'package:dungeons_of_apeiron/game/generation/palette.dart';
 import 'package:dungeons_of_apeiron/game/generation/room_blueprint.dart';
 import 'package:dungeons_of_apeiron/game/generation/room_templates.dart';
-import 'package:dungeons_of_apeiron/game/generation/seeded_random.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Set<TilePos> _reachable(RoomBlueprint bp, TilePos from) {
-  final seen = {from};
-  final queue = [from];
-  while (queue.isNotEmpty) {
-    final p = queue.removeLast();
-    for (final d in const [
-      TilePos(1, 0),
-      TilePos(-1, 0),
-      TilePos(0, 1),
-      TilePos(0, -1),
-    ]) {
-      final n = TilePos(p.x + d.x, p.y + d.y);
-      if (!bp.isSolid(n.x, n.y) && seen.add(n)) queue.add(n);
-    }
-  }
-  return seen;
-}
-
 void main() {
-  test('SeededRandom is deterministic', () {
-    final a = SeededRandom(42), b = SeededRandom(42);
-    expect(
-      [for (var i = 0; i < 20; i++) a.nextInt(1000)],
-      [for (var i = 0; i < 20; i++) b.nextInt(1000)],
-    );
-  });
+  const gen = DungeonGenerator();
 
-  test('templates are well formed', () {
-    int count(TemplateKind k) =>
-        kRoomTemplates.where((t) => t.kind == k).length;
-    expect(count(TemplateKind.combat), 16);
-    expect(count(TemplateKind.boss), 4);
+  test('templates are well formed and unique', () {
+    expect(kRoomTemplates.map((t) => t.id).toSet().length, 62);
+    expect(kRoomTemplates.map((t) => t.name).toSet().length, 62);
+    expect(
+      kRoomTemplates.where((t) => t.kind == TemplateKind.combat).length,
+      50,
+    );
+    expect(
+      kRoomTemplates.map((t) => t.rows.join()).toSet().length,
+      kRoomTemplates.length,
+    );
     for (final t in kRoomTemplates) {
-      final all = t.rows.join();
-      expect('I'.allMatches(all).length, 1, reason: t.name);
-      expect('X'.allMatches(all).length, 2, reason: t.name);
-      expect(t.rows.first.contains('XX'), isTrue, reason: t.name);
-      expect(RegExp(r'^[#.,~^PSbtcigeBIX]+$').hasMatch(all), isTrue);
-      expect(t.rows.map((r) => r.length).toSet().length, 1, reason: t.name);
-      expect(all.contains('B'), t.kind == TemplateKind.boss, reason: t.name);
+      final why = '${t.id} ${t.name}';
+      expect(t.rows.map((r) => r.length).toSet().length, 1, reason: why);
+      expect('I'.allMatches(t.rows.join()).length, 1, reason: why);
+      expect('XX'.allMatches(t.rows.first).length, 1, reason: why);
+      expect(t.rows.skip(1).join().contains('X'), isFalse, reason: why);
     }
   });
 
-  test('a run never repeats a layout and changes theme every act', () {
-    for (var seed = 0; seed < 20; seed++) {
-      final rooms = const DungeonGenerator().generate(seed).rooms;
-      expect(rooms.map((r) => r.blueprint.templateId).toSet().length, 20);
-      for (final (i, r) in rooms.indexed) {
-        expect(r.blueprint.theme.index, i ~/ 5);
+  test('same seed gives the same dungeon', () {
+    final a = gen.generate(42), b = gen.generate(42), c = gen.generate(43);
+    for (var i = 0; i < 60; i++) {
+      final x = a.room(i).blueprint, y = b.room(i).blueprint;
+      expect(x.grid, y.grid);
+      expect(x.waves, y.waves);
+      expect(x.palette.floor, y.palette.floor);
+      expect(a.room(i).optional?.grid, b.room(i).optional?.grid);
+    }
+    expect([
+      for (var i = 0; i < 10; i++) a.room(i).blueprint.name,
+    ], isNot([for (var i = 0; i < 10; i++) c.room(i).blueprint.name]));
+  });
+
+  test('boss every 10 rooms, superboss every 50, each followed by a shop', () {
+    final plan = gen.generate(7);
+    for (var i = 0; i < 120; i++) {
+      final room = plan.room(i);
+      final n = i + 1;
+      expect(
+        room.blueprint.purpose,
+        n % 50 == 0
+            ? RoomPurpose.superboss
+            : n % 10 == 0
+            ? RoomPurpose.boss
+            : RoomPurpose.combat,
+      );
+      expect(room.shop != null, n % 10 == 0);
+      if (n % 10 == 0) expect(room.blueprint.bossSpawn, isNotNull);
+    }
+  });
+
+  test('all 50 layouts appear before one repeats, never close together', () {
+    final plan = gen.generate(99);
+    final ids = [
+      for (var i = 0; i < 160; i++)
+        if (plan.room(i).blueprint.purpose == RoomPurpose.combat)
+          plan.room(i).blueprint.templateId,
+    ];
+    expect(ids.take(50).toSet().length, 50);
+    for (var i = 0; i < ids.length; i++) {
+      expect(ids.skip(i + 1).take(24), isNot(contains(ids[i])));
+    }
+  });
+
+  test('every room is passable, for all layouts and mirrorings', () {
+    final seen = <int>{};
+    for (final seed in [1, 2, 3, 4, 5, 6]) {
+      final plan = gen.generate(seed);
+      for (var i = 0; i < 70; i++) {
+        final r = plan.room(i);
+        for (final bp in [r.blueprint, ?r.optional, ?r.shop]) {
+          seen.add(bp.templateId);
+          final why = 'seed $seed room $i ${bp.name}';
+          final floor = bp.reachableFloor();
+          expect(bp.doors.length, 2, reason: why);
+          for (final d in bp.doors) {
+            expect(floor, contains(TilePos(d.x, d.y + 1)), reason: why);
+          }
+          for (final s in [...bp.enemySpawns, ?bp.bossSpawn]) {
+            expect(floor, contains(s), reason: '$why spawn $s');
+          }
+          // Nothing walkable may touch the edge of the map.
+          for (final t in floor) {
+            expect(t.x > 0 && t.y > 0, isTrue, reason: why);
+            expect(t.x < bp.cols - 1 && t.y < bp.rows - 1, isTrue, reason: why);
+          }
+          expect(floor, contains(bp.featureSpot(skip: 6)), reason: why);
+        }
       }
     }
+    expect(seen.length, kRoomTemplates.length, reason: 'all layouts used');
   });
 
-  test('same seed gives identical dungeon, different seed differs', () {
-    String sig(int seed) => const DungeonGenerator()
-        .generate(seed)
-        .rooms
-        .map((r) => '${r.blueprint.grid.join()}${r.optional?.grid.join()}')
-        .join('|');
-    expect(sig(7), sig(7));
-    expect(sig(7), isNot(sig(8)));
-  });
-
-  test('20 rooms, bosses every 5th, optional rooms appear', () {
-    final plan = const DungeonGenerator().generate(123);
-    expect(plan.rooms.length, 20);
-    for (var i = 0; i < 20; i++) {
-      final isBoss = (i + 1) % 5 == 0;
+  test('rooms of a bundle share style and colours, neighbours differ', () {
+    final plan = gen.generate(5);
+    for (var b = 0; b < 12; b++) {
+      final first = plan.room(b * 10).blueprint;
+      for (var i = 1; i < 10; i++) {
+        final bp = plan.room(b * 10 + i).blueprint;
+        expect(bp.theme, first.theme);
+        expect(bp.palette.floor, first.palette.floor);
+      }
       expect(
-        plan.rooms[i].blueprint.purpose,
-        isBoss ? RoomPurpose.boss : RoomPurpose.combat,
+        plan.room(b * 10 + 10).blueprint.palette.name,
+        isNot(first.palette.name),
       );
-      if (isBoss) expect(plan.rooms[i].optional, isNull);
     }
-    var optional = 0;
-    for (var s = 0; s < 10; s++) {
-      optional += const DungeonGenerator()
-          .generate(s)
-          .rooms
-          .where((r) => r.optional != null)
-          .length;
-    }
-    expect(optional, greaterThan(0));
   });
 
-  test('every room is solvable: spawn reaches doors, enemies and boss', () {
-    for (var seed = 0; seed < 25; seed++) {
-      final plan = const DungeonGenerator().generate(seed);
-      for (final room in plan.rooms) {
-        for (final bp in [room.blueprint, ?room.optional]) {
-          final reach = _reachable(bp, bp.playerSpawn);
-          expect(bp.isSolid(bp.playerSpawn.x, bp.playerSpawn.y), isFalse);
-          expect(bp.doors.length, 2);
-          for (final d in bp.doors) {
-            expect(
-              reach.contains(TilePos(d.x, d.y + 1)),
-              isTrue,
-              reason: 'seed $seed room ${bp.index} door $d',
-            );
-          }
-          for (final e in bp.enemySpawns) {
-            expect(reach.contains(e), isTrue, reason: 'enemy $e');
-          }
-          if (bp.purpose == RoomPurpose.boss) {
-            expect(bp.bossSpawn, isNotNull);
-            expect(reach.contains(bp.bossSpawn), isTrue);
-          }
+  test('palettes are muted and monsters stand out from the floor', () {
+    for (var seed = 0; seed < 60; seed++) {
+      for (var b = 0; b < 14; b++) {
+        final p = DungeonPalette.forBundle(seed, b);
+        final floor = HSLColor.fromColor(Color(p.floor));
+        expect(floor.saturation, lessThan(0.3));
+        expect(floor.lightness, inInclusiveRange(0.25, 0.4));
+        for (final c in p.mobColors) {
+          final mob = HSLColor.fromColor(Color(c));
+          final d = (mob.hue - floor.hue).abs();
+          expect(d > 180 ? 360 - d : d, greaterThan(60), reason: p.name);
+          expect(mob.lightness - floor.lightness, greaterThan(0.2));
         }
       }
     }
   });
 
-  test('difficulty and enemy count grow with room index', () {
-    final plan = const DungeonGenerator().generate(5);
+  test('difficulty and crowd size grow', () {
+    final plan = gen.generate(11);
+    double at(int i) => plan.room(i).blueprint.difficulty;
+    expect(at(40), greaterThan(at(10)));
+    expect(at(100), greaterThan(at(40)));
     expect(
-      plan.rooms[18].blueprint.difficulty,
-      greaterThan(plan.rooms[0].blueprint.difficulty),
-    );
-    expect(
-      plan.rooms[18].blueprint.enemySpawns.length,
-      greaterThanOrEqualTo(plan.rooms[0].blueprint.enemySpawns.length),
+      plan.room(44).blueprint.enemySpawns.length,
+      greaterThan(plan.room(0).blueprint.enemySpawns.length),
     );
   });
 }

@@ -1,100 +1,137 @@
 import 'dart:math' as math;
 
+import 'palette.dart';
 import 'room_blueprint.dart';
 import 'room_templates.dart';
 import 'seeded_random.dart';
 
-/// A main-path room plus an optional side room reachable from it.
+/// A main-path room plus what can be reached from it.
 class DungeonRoom {
-  const DungeonRoom(this.blueprint, {this.optional});
+  const DungeonRoom(this.blueprint, {this.optional, this.shop});
   final RoomBlueprint blueprint;
+
+  /// Side room behind a portal.
   final RoomBlueprint? optional;
+
+  /// The merchant's room behind every boss. It has no room number.
+  final RoomBlueprint? shop;
 }
 
+/// An endless dungeon: rooms are generated when first asked for.
 class DungeonPlan {
-  const DungeonPlan(this.seed, this.rooms);
+  DungeonPlan(this.seed);
   final int seed;
-  final List<DungeonRoom> rooms;
+  final _rooms = <int, DungeonRoom>{};
+
+  DungeonRoom room(int index) =>
+      _rooms[index] ??= const DungeonGenerator().roomAt(seed, index);
 }
 
-/// Seeded dungeon generation. Same seed → identical dungeon.
+/// Seeded, endless dungeon generation. Same seed → identical dungeon.
 ///
-/// The dungeon is four acts of five rooms, each with its own theme and boss.
-/// No layout is repeated on the main path of one run.
+/// Rooms come in bundles of ten that share a building style and a colour
+/// palette. The last room of a bundle holds a boss, every fifth one a
+/// superboss. All 50 combat layouts appear before any is repeated.
 class DungeonGenerator {
   const DungeonGenerator();
 
-  static const mainRoomCount = 20;
-  static const bossEvery = 5;
-  static const optionalChance = 0.35;
+  static const bundleSize = 10;
+  static const superEvery = 50;
+  static const optionalChance = 0.3;
 
-  DungeonPlan generate(int seed) {
-    final rooms = <DungeonRoom>[];
-    for (var i = 0; i < mainRoomCount; i++) {
-      final isBoss = (i + 1) % bossEvery == 0;
-      final main = generateRoom(
-        seed,
-        i,
-        isBoss ? RoomPurpose.boss : RoomPurpose.combat,
+  DungeonPlan generate(int seed) => DungeonPlan(seed);
+
+  static int bundleOf(int index) => index ~/ bundleSize;
+
+  static RoomPurpose purposeFor(int index) => (index + 1) % superEvery == 0
+      ? RoomPurpose.superboss
+      : (index + 1) % bundleSize == 0
+      ? RoomPurpose.boss
+      : RoomPurpose.combat;
+
+  /// Every style is used once before any comes back.
+  static RoomTheme themeFor(int seed, int index) {
+    final bundle = bundleOf(index);
+    final n = RoomTheme.values.length;
+    return SeededRandom.derived(seed, [
+      606,
+      bundle ~/ n,
+    ]).shuffled(RoomTheme.values)[bundle % n];
+  }
+
+  static const _nouns = {
+    RoomTheme.crypt: 'Catacombs',
+    RoomTheme.drowned: 'Cisterns',
+    RoomTheme.library: 'Archives',
+    RoomTheme.forge: 'Foundry',
+    RoomTheme.prison: 'Dungeons',
+    RoomTheme.grotto: 'Hollows',
+  };
+
+  /// Title of a bundle, e.g. "The Ashen Catacombs".
+  static String bundleName(RoomBlueprint bp) =>
+      'The ${bp.palette.name} ${_nouns[bp.theme]}';
+
+  DungeonRoom roomAt(int seed, int index) {
+    final purpose = purposeFor(index);
+    final main = generateRoom(seed, index, purpose);
+    if (purpose.isBoss) {
+      return DungeonRoom(
+        main,
+        shop: generateRoom(seed, index, RoomPurpose.shop),
       );
-      RoomBlueprint? side;
-      if (!isBoss && i > 0) {
-        // Separate stream so optional rooms never shift main-room generation.
-        final r = SeededRandom.derived(seed, [i, 777]);
-        if (r.chance(optionalChance)) {
-          side = generateRoom(
-            seed,
-            i,
-            r.pick(const [
-              RoomPurpose.treasure,
-              RoomPurpose.shrine,
-              RoomPurpose.challenge,
-            ]),
-          );
-        }
-      }
-      rooms.add(DungeonRoom(main, optional: side));
     }
-    return DungeonPlan(seed, rooms);
+    // Separate stream so side rooms never shift main-room generation.
+    final r = SeededRandom.derived(seed, [index, 777]);
+    if (index == 0 || !r.chance(optionalChance)) return DungeonRoom(main);
+    return DungeonRoom(
+      main,
+      optional: generateRoom(
+        seed,
+        index,
+        r.pick(const [
+          RoomPurpose.treasure,
+          RoomPurpose.shrine,
+          RoomPurpose.challenge,
+        ]),
+      ),
+    );
   }
 
-  static RoomTheme themeFor(int index) =>
-      RoomTheme.values[(index ~/ bossEvery) % RoomTheme.values.length];
+  static final _combat = kRoomTemplates
+      .where((t) => t.kind == TemplateKind.combat)
+      .toList();
 
-  /// Layouts of the 16 combat rooms in order: each act mostly uses its own
-  /// four, but a few are swapped between acts (and repainted in that theme).
-  static List<RoomTemplate> _combatOrder(int seed) {
-    final r = SeededRandom.derived(seed, [31337]);
-    final order = [
-      for (final theme in RoomTheme.values)
-        ...r.shuffled(
-          kRoomTemplates.where(
-            (t) => t.kind == TemplateKind.combat && t.theme == theme,
-          ),
-        ),
-    ];
-    for (var i = 0; i < 4; i++) {
-      final a = r.nextInt(order.length), b = r.nextInt(order.length);
-      final tmp = order[a];
-      order[a] = order[b];
-      order[b] = tmp;
-    }
-    return order;
+  /// Layout of the [n]-th combat room. The layouts are split into two halves
+  /// that are shuffled separately each time around, so a layout never comes
+  /// back within 25 combat rooms.
+  static RoomTemplate _combatLayout(int seed, int n) {
+    final all = SeededRandom.derived(seed, [31337]).shuffled(_combat);
+    final half = all.length ~/ 2;
+    final round = n ~/ all.length, at = n % all.length;
+    final second = at >= half;
+    return SeededRandom.derived(seed, [31338, round, second ? 1 : 0]).shuffled(
+      second ? all.skip(half) : all.take(half),
+    )[second ? at - half : at];
   }
+
+  static double difficultyFor(int index) =>
+      1 + 0.16 * index + 0.0028 * index * index;
 
   /// Builds one room from `(seed, index, purpose)` alone.
   RoomBlueprint generateRoom(int seed, int index, RoomPurpose purpose) {
     final r = SeededRandom.derived(seed, [index, purpose.index]);
-    final theme = themeFor(index);
-    final template = switch (purpose) {
-      RoomPurpose.combat => _combatOrder(
-        seed,
-      )[(index - index ~/ bossEvery) % 16],
-      RoomPurpose.boss => kRoomTemplates.firstWhere(
-        (t) => t.kind == TemplateKind.boss && t.theme == theme,
-      ),
-      _ => kRoomTemplates.firstWhere((t) => t.kind.name == purpose.name),
-    };
+    final RoomTemplate template;
+    if (purpose == RoomPurpose.combat) {
+      template = _combatLayout(seed, index - index ~/ bundleSize);
+    } else {
+      // Boss arenas also rotate without repeating back to back.
+      final fitting = SeededRandom.derived(seed, [
+        515,
+        purpose.index,
+      ]).shuffled(kRoomTemplates.where((t) => t.kind.name == purpose.name));
+      template = fitting[bundleOf(index) % fitting.length];
+    }
 
     final cells = _expand(template, mirrored: r.chance(0.5));
     final rows = cells.length, cols = cells.first.length;
@@ -129,10 +166,13 @@ class DungeonGenerator {
       } else if (index == 0) {
         count = 1;
       } else {
-        count = index < 10 || r.chance(0.5) ? 2 : 3;
+        count = index < 10 || r.chance(0.6) ? 2 : 3;
       }
       for (var w = 0; w < count; w++) {
-        final size = math.min(spots.length, 4 + index ~/ 6 + w);
+        final size = math.min<int>(
+          spots.length,
+          4 + math.min<int>(4, index ~/ 8) + w,
+        );
         waves.add(r.shuffled(spots).take(size).toList());
       }
     }
@@ -162,13 +202,14 @@ class DungeonGenerator {
       purpose: purpose,
       templateId: template.id,
       name: template.name,
-      theme: theme,
+      theme: themeFor(seed, index),
+      palette: DungeonPalette.forBundle(seed, bundleOf(index)),
       grid: [for (final row in cells) row.join()],
       playerSpawn: spawn,
       waves: waves,
-      bossSpawn: purpose == RoomPurpose.boss ? boss : null,
+      bossSpawn: purpose.isBoss ? boss : null,
       decorations: decorations,
-      difficulty: 1 + 0.19 * index + 0.0025 * index * index,
+      difficulty: difficultyFor(index),
     );
   }
 

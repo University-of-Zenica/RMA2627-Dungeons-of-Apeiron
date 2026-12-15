@@ -33,7 +33,7 @@ class RoomView extends Component with HasGameReference<ApeironGame> {
   }
 
   final RoomBlueprint bp;
-  ThemeLook look = kThemeLooks[RoomTheme.crypt]!;
+  late ThemeLook look = ThemeLook.of(bp.theme, bp.palette);
   Image? _base;
   List<RoomLight> lights = const [];
   List<(int, int)> _pits = const [];

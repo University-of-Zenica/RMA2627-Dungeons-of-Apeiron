@@ -1,6 +1,17 @@
+import 'palette.dart';
 import 'room_templates.dart';
 
-enum RoomPurpose { combat, boss, treasure, shrine, challenge }
+enum RoomPurpose {
+  combat,
+  boss,
+  superboss,
+  treasure,
+  shrine,
+  challenge,
+  shop;
+
+  bool get isBoss => this == boss || this == superboss;
+}
 
 /// A tile position inside a room grid.
 class TilePos {
@@ -29,6 +40,7 @@ class RoomBlueprint {
     required this.templateId,
     required this.name,
     required this.theme,
+    required this.palette,
     required this.grid,
     required this.playerSpawn,
     required this.waves,
@@ -42,6 +54,7 @@ class RoomBlueprint {
   final int templateId;
   final String name;
   final RoomTheme theme;
+  final DungeonPalette palette;
   final List<String> grid;
   final TilePos playerSpawn;
 

@@ -1,7 +1,8 @@
 import '../generation/seeded_random.dart';
-import 'enemy_types.dart';
+import 'utility_items.dart';
 
-/// XP / level rules. Pure Dart so they can be unit-tested.
+/// XP / level rules. Pure Dart so they can be unit-tested. Levels last for one
+/// run; only Aperon and gear are kept.
 class Progression {
   const Progression._();
 
@@ -20,80 +21,36 @@ class Progression {
   static const hpPerLevel = 10;
   static const attackPerLevel = 2;
   static const mpPerLevel = 5;
+
+  /// Deeper monsters are worth more.
+  static int xpAt(int base, int roomIndex) =>
+      (base * (1 + 0.04 * roomIndex)).round();
 }
 
-/// [item] drops carry an index into `kEquipment` in [LootDrop.amount].
-enum LootKind { potion, gold, blessing, item }
+enum LootKind { heart, gold, blessing, item }
 
 class LootDrop {
-  const LootDrop(this.kind, this.amount);
+  const LootDrop(this.kind, this.amount) : item = null;
+  const LootDrop.item(UtilityItem this.item) : kind = LootKind.item, amount = 1;
+
   final LootKind kind;
+
+  /// Health percentage, gold or attack.
   final int amount;
+  final UtilityItem? item;
 }
 
-/// Seeded loot table: ~12% potion, ~38% gold, otherwise nothing.
+/// Seeded loot: 10% heart, 38% gold, 5% utility item, otherwise nothing.
 class LootTable {
   const LootTable._();
 
-  static LootDrop? roll(SeededRandom r, {required bool boss, int room = 0}) {
-    if (boss) return LootDrop(LootKind.gold, 50 + room * 5);
+  static LootDrop? roll(SeededRandom r, {int room = 0}) {
     final v = r.nextInt(100);
-    if (v < 12) return const LootDrop(LootKind.potion, 20);
-    if (v < 50) return LootDrop(LootKind.gold, 3 + r.nextInt(6) + room ~/ 2);
+    if (v < 10) return const LootDrop(LootKind.heart, 12);
+    if (v < 48) return LootDrop(LootKind.gold, 3 + r.nextInt(6) + room ~/ 3);
+    if (v < 53) return LootDrop.item(rollUtility(r));
     return null;
   }
+
+  static int bossGold(int room) => 50 + room * 4;
 }
-
-/// Four bosses, one per act. Their move sets live in `components/boss.dart`.
-const kBossTypes = <EnemyType>[
-  EnemyType(
-    'boss_warden',
-    'Crypt Warden',
-    behavior: EnemyBehavior.dash,
-    hp: 620,
-    damage: 15,
-    speed: 62,
-    color: 0xFF9A9A8A,
-    radius: 20,
-    xp: 80,
-  ),
-  EnemyType(
-    'boss_widow',
-    'Brood Widow',
-    behavior: EnemyBehavior.dash,
-    hp: 800,
-    damage: 16,
-    speed: 70,
-    color: 0xFF3E5B2E,
-    radius: 21,
-    effect: HitEffect.poison,
-    xp: 110,
-  ),
-  EnemyType(
-    'boss_lich',
-    'Hollow Lich',
-    behavior: EnemyBehavior.dash,
-    hp: 1000,
-    damage: 18,
-    speed: 60,
-    color: 0xFF5A3A8A,
-    radius: 20,
-    effect: HitEffect.slow,
-    xp: 140,
-  ),
-  EnemyType(
-    'boss_drake',
-    'Ember Drake',
-    behavior: EnemyBehavior.dash,
-    hp: 1300,
-    damage: 22,
-    speed: 72,
-    color: 0xFFB8461C,
-    radius: 22,
-    xp: 180,
-  ),
-];
-
-EnemyType bossForRoom(int roomIndex) =>
-    kBossTypes[((roomIndex + 1) ~/ 5 - 1).clamp(0, 1 << 20) %
-        kBossTypes.length];

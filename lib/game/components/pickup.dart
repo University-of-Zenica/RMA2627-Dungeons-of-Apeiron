@@ -30,8 +30,7 @@ class Pickup extends PositionComponent with HasGameReference<ApeironGame> {
   void _check() {
     if (game.player.isDead) return;
     if (game.player.position.distanceTo(position) <= 18) {
-      game.collect(drop);
-      removeFromParent();
+      if (game.collect(drop)) removeFromParent();
     }
   }
 
@@ -41,10 +40,10 @@ class Pickup extends PositionComponent with HasGameReference<ApeironGame> {
     if (GameArt.ready) {
       final bob = Offset(0, math.sin(_t * 4) * 1.5);
       final name = switch (drop.kind) {
-        LootKind.potion => 'flask_red',
-        LootKind.blessing => 'flask_blue',
-        LootKind.item => 'chest_full_open_anim',
-        _ => 'coin_anim',
+        LootKind.heart => 'ui_heart_full',
+        LootKind.blessing => 'flask_big_blue',
+        LootKind.item => drop.item!.icon,
+        LootKind.gold => 'coin_anim',
       };
       final frames = GameArt.frames(name);
       if (frames != null) {
@@ -56,11 +55,12 @@ class Pickup extends PositionComponent with HasGameReference<ApeironGame> {
           c + bob + const Offset(0, 9),
           name == 'coin_anim' ? 2 : 1.6,
           fps: 6,
+          recolor: drop.item?.recolor,
         );
         return;
       }
     }
-    final potion = drop.kind == LootKind.potion;
+    final potion = drop.kind == LootKind.heart;
     final blessing = drop.kind == LootKind.blessing;
     if (drop.kind == LootKind.item) {
       canvas.drawRect(
@@ -134,5 +134,65 @@ class Trigger extends PositionComponent with HasGameReference<ApeironGame> {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );
+  }
+}
+
+/// The wandering merchant. Opens the shop whenever the hero walks up, and
+/// again after stepping away.
+class Merchant extends PositionComponent with HasGameReference<ApeironGame> {
+  Merchant({required Vector2 at, required this.onTouch})
+    : super(position: at, size: Vector2.all(24), anchor: Anchor.center) {
+    priority = at.y.round();
+  }
+
+  final void Function() onTouch;
+  double _t = 0;
+  bool _armed = true;
+  static final _glow = Paint()..color = const Color(0x40E0B050);
+
+  @override
+  void update(double dt) {
+    _t += dt;
+    final d = game.player.position.distanceTo(position);
+    if (d > 70) _armed = true;
+    if (_armed && d <= 38 && !game.player.isDead) {
+      _armed = false;
+      onTouch();
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    const feet = Offset(12, 24);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: feet,
+        width: 62 + math.sin(_t * 3) * 6,
+        height: 26,
+      ),
+      _glow,
+    );
+    final frames = GameArt.ready
+        ? GameArt.character('doc', moving: false)
+        : null;
+    if (frames == null) {
+      canvas.drawCircle(const Offset(12, 12), 12, _glow);
+      return;
+    }
+    GameArt.shadow(canvas, feet, 11);
+    GameArt.drawAnim(
+      canvas,
+      frames,
+      _t,
+      feet,
+      1.7,
+      fps: 6,
+      flip: game.player.x < position.x,
+    );
+    final coin = GameArt.frames('coin_anim');
+    if (coin != null) {
+      final bob = math.sin(_t * 3) * 3;
+      GameArt.drawAnim(canvas, coin, _t, Offset(12, -24 + bob), 2, fps: 6);
+    }
   }
 }

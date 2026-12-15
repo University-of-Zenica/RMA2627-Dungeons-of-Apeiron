@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/input.dart';
 import 'package:flutter/painting.dart';
@@ -7,7 +8,7 @@ import 'package:flutter/painting.dart';
 import '../art/game_art.dart';
 
 /// Round touch button with a weapon icon or symbol and a cooldown sweep.
-class ActionButton extends HudMarginComponent with TapCallbacks {
+class ActionButton extends HudMarginComponent with TapCallbacks, HasVisibility {
   ActionButton({
     required this.label,
     required this.radius,
@@ -16,6 +17,7 @@ class ActionButton extends HudMarginComponent with TapCallbacks {
     required EdgeInsets super.margin,
     this.onReleased,
     this.icon,
+    this.recolor,
     this.cooldown,
     this.enabled,
   }) : super(size: Vector2.all(radius * 2));
@@ -24,6 +26,7 @@ class ActionButton extends HudMarginComponent with TapCallbacks {
   final double radius;
   final Color color;
   final String? icon;
+  final int? recolor;
   final void Function() onPressed;
   final void Function()? onReleased;
 
@@ -84,6 +87,7 @@ class ActionButton extends HudMarginComponent with TapCallbacks {
         math.pi / 4,
         centred: true,
         scale: radius * 1.15 / sprite.srcSize.y,
+        recolor: recolor,
       );
     }
     _text.paint(

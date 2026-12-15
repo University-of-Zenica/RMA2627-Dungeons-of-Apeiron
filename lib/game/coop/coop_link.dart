@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'package:flame/components.dart';
 
 import '../apeiron_game.dart';
+import '../combat/bosses.dart';
 import '../combat/enemy_types.dart';
-import '../combat/progression.dart';
 import '../components/effects.dart';
 import '../components/enemy.dart';
 import '../components/projectile.dart';
@@ -34,7 +34,13 @@ class CoopLink {
   bool get isHost => role == CoopRole.host;
 
   static final _types = {
-    for (final t in [...kEnemyTypes, ...kBossTypes]) t.id: t,
+    for (final t in [
+      ...kEnemyTypes,
+      ...kMinionTypes,
+      ...kBossTypes,
+      ...kSuperBossTypes,
+    ])
+      t.id: t,
   };
 
   void attach(ApeironGame game) {
@@ -63,6 +69,7 @@ class CoopLink {
       'dd': p.isDead,
       'r': _game.roomIndex,
       'sd': _game.inSideRoom,
+      'sh': _game.inShop,
       'at': _attacks,
       'aa': (math.atan2(p.aim.y, p.aim.x) * 100).round(),
     };
@@ -77,6 +84,7 @@ class CoopLink {
   Map<String, dynamic> _snapshot() => {
     'r': _game.roomIndex,
     'sd': _game.inSideRoom,
+    'sh': _game.inShop,
     'ph': _game.phase.index,
     'e': [
       for (final e in _game.enemies)
@@ -103,12 +111,14 @@ class CoopLink {
     int damage, {
     double knock = 0,
     bool heavy = false,
+    bool chill = false,
   }) => transport.send({
     't': 'hit',
     'id': enemyId,
     'dmg': damage,
     'k': knock.round(),
     'h': heavy,
+    if (chill) 'c': true,
   });
 
   /// Host: shows a ground warning on the guest's screen too.
@@ -131,9 +141,6 @@ class CoopLink {
   void sendReward(int xp, int gold) =>
       transport.send({'t': 'rw', 'xp': xp, 'gold': gold});
 
-  void sendEnd({required bool victory}) =>
-      transport.send({'t': 'end', 'victory': victory});
-
   // ---- incoming ----
 
   void _onMessage(Map<String, dynamic> m) {
@@ -149,6 +156,7 @@ class CoopLink {
           m['dmg'] as int,
           knock: (m['k'] as num? ?? 0).toDouble(),
           heavy: m['h'] == true,
+          chill: m['c'] == true,
         );
       case 'hz' when !isHost:
         _game.world.add(
@@ -169,18 +177,18 @@ class CoopLink {
         );
       case 'rw' when !isHost:
         _game.gainReward(m['xp'] as int, m['gold'] as int);
-      case 'end' when !isHost:
-        _game.onCoopEnd?.call(victory: m['victory'] == true);
       case 'bye':
         _game.remote?.visible = false;
-        if (!isHost) _game.onCoopEnd?.call(victory: false);
+        if (!isHost) _game.onCoopEnd?.call();
     }
   }
 
   void _onPlayer(Map p) {
     final r = _game.remote;
     if (r == null) return;
-    if (p['r'] != _game.roomIndex || p['sd'] != _game.inSideRoom) {
+    if (p['r'] != _game.roomIndex ||
+        p['sd'] != _game.inSideRoom ||
+        (p['sh'] == true) != _game.inShop) {
       r.visible = false;
       return;
     }
@@ -207,10 +215,9 @@ class CoopLink {
 
   void _applySnapshot(Map s) {
     final room = s['r'] as int;
-    final side = s['sd'] == true;
-    _game.mirrorRoom(room, side);
-    final ph = RoomPhase.values[s['ph'] as int];
-    if (ph != RoomPhase.victory) _game.mirrorPhase(ph);
+    _game
+      ..mirrorRoom(room, side: s['sd'] == true, shop: s['sh'] == true)
+      ..mirrorPhase(RoomPhase.values[s['ph'] as int]);
 
     final seen = <int>{};
     final byId = {for (final e in _game.enemies) e.netId: e};

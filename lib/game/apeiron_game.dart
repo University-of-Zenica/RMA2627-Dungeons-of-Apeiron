@@ -11,15 +11,18 @@ import 'art/game_art.dart';
 import 'art/sfx.dart';
 import 'combat/abilities.dart';
 import 'combat/attack_style.dart';
+import 'combat/bosses.dart';
 import 'combat/enemy_types.dart';
-import 'combat/equipment.dart';
+import 'combat/gear.dart';
 import 'combat/progression.dart';
-import 'combat/shop.dart';
+import 'combat/run_save.dart';
+import 'combat/utility_items.dart';
 import 'components/action_button.dart';
 import 'components/boss.dart';
 import 'components/effects.dart';
 import 'components/enemy.dart';
 import 'components/hud.dart';
+import 'components/item_belt.dart';
 import 'components/pickup.dart';
 import 'components/player.dart';
 import 'components/projectile.dart';
@@ -33,8 +36,12 @@ import 'world/room_view.dart';
 import 'world/test_room.dart';
 
 /// Room flow: Combat -> Cleared -> Unlocked -> Transition -> next room.
-/// [victory] is reached after the last room of the dungeon.
-enum RoomPhase { combat, cleared, unlocked, transition, victory }
+enum RoomPhase { combat, cleared, unlocked, transition }
+
+/// The joystick; hidden while a boss makes its entrance.
+class HudJoystick extends JoystickComponent with HasVisibility {
+  HudJoystick({super.knob, super.background, super.margin});
+}
 
 /// Root Flame game: rooms, waves, hero actions, rewards and the camera.
 class ApeironGame extends FlameGame with KeyboardEvents {
@@ -47,9 +54,11 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     this.defense = 5,
     this.speed = 110,
     this.heroColor,
+    this.gear = const [],
+    this.resume,
     this.onDeath,
-    this.onVictory,
     this.onShop,
+    this.onCheckpoint,
     this.coop,
     this.onCoopEnd,
     this.useArt = false,
@@ -62,22 +71,32 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   final int maxHp;
   final int maxMp;
   final CharacterClass characterClass;
-  final inventory = Inventory();
+
+  /// Ids of the worn gear; it cannot be changed during a run.
+  final List<String> gear;
+  late final loadout = Loadout.of(characterClass, gear);
+  GearStats get stats => loadout.stats;
+
+  /// Continue this paused run instead of starting in the first room.
+  final RunSave? resume;
+  late final bag = Bag(resume?.items ?? const {});
   final int attackPower;
   final int defense;
   final double speed;
   final Color? heroColor;
   final void Function()? onDeath;
-  final void Function()? onVictory;
 
   /// Called when the hero meets the merchant (UI pauses the game).
   final void Function()? onShop;
 
+  /// Progress is safe: called after every boss and around the merchant's room.
+  final void Function(RunSave save)? onCheckpoint;
+
   /// Co-op link (null = single player). The guest mirrors the host's world.
   final CoopLink? coop;
 
-  /// Guest only: the host finished the dungeon or left.
-  final void Function({required bool victory})? onCoopEnd;
+  /// Guest only: the host left.
+  final void Function()? onCoopEnd;
 
   RemotePlayer? remote;
   bool get isGuest => coop?.role == CoopRole.guest;
@@ -106,11 +125,46 @@ class ApeironGame extends FlameGame with KeyboardEvents {
 
   RoomPhase phase = RoomPhase.combat;
   int kills = 0;
+  int bossesSlain = 0;
   int xpEarned = 0;
   int gold = 0;
   int level = 1;
   int roomIndex = 0;
   bool inSideRoom = false;
+
+  /// In the merchant's room behind the boss of [roomIndex].
+  bool inShop = false;
+
+  /// Aperon earned so far in this session.
+  int aperon = 0;
+  late int _lastPaidRoom = resume?.room ?? -1;
+  int _blessings = 0;
+  int _secondChances = 0;
+
+  /// Seconds the monsters of a new room still doze.
+  double _calm = 0;
+  static const calmTime = 2.0;
+
+  /// Boss intro: elapsed time and length in seconds.
+  double _scene = 0;
+  double _sceneLength = 0;
+  bool get inScene => _scene < _sceneLength;
+  bool get isSuperScene => _sceneLength > 3;
+  double get sceneTime => _scene;
+  double get sceneProgress => _sceneLength == 0 ? 1 : _scene / _sceneLength;
+  bool _revealed = true;
+
+  /// Nobody attacks right now.
+  bool get calm => _calm > 0 || inScene;
+
+  /// Leaving now keeps the run (single player only).
+  bool get canLeaveSafely =>
+      coop == null &&
+      !player.isDead &&
+      (inShop ||
+          !inSideRoom &&
+              blueprint.purpose.isBoss &&
+              phase == RoomPhase.unlocked);
   bool _featuresPlaced = false;
   late final DungeonPlan plan;
   late RoomBlueprint blueprint;
@@ -132,7 +186,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   static const tileSize = 32.0;
 
   final fx = Fx();
-  late final JoystickComponent joystick;
+  late final HudJoystick joystick;
   late final Player player;
   bool attackHeld = false;
   late final _combatRng = SeededRandom.derived(seed, [90210]);
@@ -157,12 +211,21 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       }
     }
     plan = const DungeonGenerator().generate(seed);
-    blueprint = plan.rooms.first.blueprint;
+    final saved = resume;
+    if (saved != null) {
+      roomIndex = saved.room;
+      inShop = true;
+      gold = saved.gold;
+      kills = saved.kills;
+    }
+    blueprint = inShop
+        ? plan.room(roomIndex).shop!
+        : plan.room(roomIndex).blueprint;
     room = TestRoom.fromBlueprint(blueprint, tileSize: tileSize);
     world.add(fx);
     _buildRoomVisuals();
 
-    joystick = JoystickComponent(
+    joystick = HudJoystick(
       knob: CircleComponent(
         radius: 24,
         paint: Paint()..color = const Color(0xCCB89B5E),
@@ -177,17 +240,31 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     player = Player(
       room: room,
       joystick: joystick,
-      style: kAttackStyles[characterClass]!,
-      maxHp: maxHp,
-      maxMp: maxMp,
+      style: loadout.weapon.style!,
+      stats: stats,
+      maxHp: maxHp + stats.hp,
+      maxMp: maxMp + stats.mp,
       attackPower: attackPower,
       defense: defense,
-      speed: speed,
+      speed: speed * (1 + stats.speed),
       start: _tileCentre(blueprint.playerSpawn),
     );
     player.spriteBase = GameArt.heroSprites[characterClass.name];
     if (heroColor != null) player.bodyColor = heroColor!;
-    player.onDeath = () => onDeath?.call();
+    player
+      ..onDeath = (() => onDeath?.call())
+      ..cheatDeath = _cheatDeath;
+    _secondChances = stats.secondChance;
+    if (saved != null) {
+      _blessings = saved.blessings;
+      _secondChances = math.min(_secondChances, saved.secondChances);
+      xpEarned = saved.xp;
+      _applyLevelUps(quiet: true);
+      player
+        ..attackPower += _blessings
+        ..hp = saved.hp.clamp(1, player.maxHp)
+        ..mp = saved.mp.clamp(0, player.maxMp);
+    }
     world.add(player);
 
     final link = coop;
@@ -197,7 +274,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       link.attach(this);
     }
 
-    if (!isGuest) _startRoom();
+    _enterRoom();
 
     camera.viewport.addAll([
       _Vignette(),
@@ -205,6 +282,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       ActionButton(
         label: '',
         icon: player.style.weapon,
+        recolor: player.style.recolor,
         radius: 42,
         color: const Color(0xFF8E2F2F),
         margin: const EdgeInsets.only(right: 40, bottom: 28),
@@ -231,6 +309,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
         onPressed: dodge,
         cooldown: () => player.dodgeCooldownFraction,
       ),
+      ItemBelt(this),
       Hud(this),
     ]);
     camera.viewfinder.anchor = Anchor.center;
@@ -243,24 +322,38 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   void onGameResize(Vector2 size) {
     super.onGameResize(size);
     // About 6.5 tiles of height on every screen.
-    camera.viewfinder.zoom = (size.y / 205).clamp(1.8, 5.0);
+    _zoom = (size.y / 205).clamp(1.8, 5.0);
+    camera.viewfinder.zoom = _zoom;
   }
+
+  double _zoom = 2;
 
   void shake(double amount) => _shake = math.max(_shake, amount);
 
   /// Follows the hero smoothly, leaning towards the aim, inside the room.
   void _moveCamera(double dt) {
+    // Intros pan to the boss and back.
+    Enemy? star;
+    if (inScene) {
+      star = _roster.where((e) => e.isBoss).firstOrNull;
+      final f = sceneProgress;
+      final focus = math.min(1.0, math.min(f / 0.2, (1 - f) / 0.15));
+      camera.viewfinder.zoom = _zoom * (1 + 0.25 * focus.clamp(0, 1));
+      if (f > 0.85) star = null;
+    } else if (camera.viewfinder.zoom != _zoom) {
+      camera.viewfinder.zoom = _zoom;
+    }
     final view = size / camera.viewfinder.zoom;
     double axis(double want, double view, double room) => view >= room
         ? room / 2
         : want.clamp(view / 2, room - view / 2).toDouble();
-    final want = player.position + player.aim * 14;
+    final want = star?.position ?? player.position + player.aim * 14;
     final goal = Vector2(
       axis(want.x, view.x, room.width),
       axis(want.y, view.y, room.height),
     );
     final now = camera.viewfinder.position;
-    final next = now + (goal - now) * math.min(1, dt * 9);
+    final next = now + (goal - now) * math.min(1, dt * (star == null ? 9 : 5));
     _shakeTime += dt;
     if (_shake > 0.1) {
       next.add(
@@ -282,6 +375,22 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     world.addAll(view.parts);
   }
 
+  /// Runs on every client when a room becomes active.
+  void _enterRoom() {
+    _scene = _sceneLength = 0;
+    _calm = 0;
+    if (inShop) {
+      checkpoint();
+    } else if (blueprint.purpose.isBoss) {
+      _sceneLength = blueprint.purpose == RoomPurpose.superboss ? 5 : 2;
+      _revealed = false;
+      if (isSuperScene) Sfx.play('boom', volume: 0.6);
+    } else if (blueprint.waves.isNotEmpty) {
+      _calm = calmTime;
+    }
+    if (!isGuest) _startRoom();
+  }
+
   void _startRoom() {
     phase = RoomPhase.combat;
     _wave = 0;
@@ -289,7 +398,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     if (boss != null) {
       _addEnemy(
         Boss(
-          type: bossForRoom(blueprint.index),
+          type: bossForRoom(seed, blueprint.index),
           difficulty: blueprint.difficulty,
           start: _tileCentre(boss),
         ),
@@ -298,6 +407,54 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       _spawnWave();
     }
     if (_roster.isEmpty) _clearRoom();
+  }
+
+  /// How far the boss has stepped out of the dark during its intro (0-1).
+  double get reveal => inScene
+      ? ((sceneProgress - (isSuperScene ? 0.34 : 0.22)) / 0.3).clamp(0, 1)
+      : 1;
+
+  void _updateScene(double dt) {
+    if (!inScene) return;
+    _scene += dt;
+    final boss = _roster.where((e) => e.isBoss).firstOrNull;
+    if (boss != null && isSuperScene && reveal < 1) {
+      // The ground trembles before a superboss shows itself.
+      shake(1.5 + 3 * sceneProgress);
+      fx.burst(
+        boss.position +
+            Vector2(math.sin(_scene * 37), math.cos(_scene * 29)) * 46,
+        monsterColor(boss.type) | 0xFF000000,
+        count: 1,
+        speed: 60,
+        size: 5,
+        life: 0.9,
+        gravity: -110,
+      );
+    }
+    if (boss != null && !_revealed && reveal >= 0.9) {
+      _revealed = true;
+      Sfx.play('boom', volume: isSuperScene ? 1 : 0.6);
+      shake(isSuperScene ? 14 : 6);
+      fx.ring(
+        boss.position,
+        170,
+        monsterColor(boss.type) | 0xFF000000,
+        life: 0.8,
+        width: 12,
+      );
+      if (isSuperScene) {
+        fx
+          ..ring(boss.position, 260, 0xFFFFE8C0, life: 1.1, width: 8)
+          ..explosion(
+            boss.position,
+            110,
+            0xFFFFE0A0,
+            monsterColor(boss.type) | 0xFF000000,
+          );
+      }
+    }
+    if (!inScene) _calm = 0.6;
   }
 
   bool get _moreWaves => _wave < blueprint.waves.length;
@@ -309,11 +466,11 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     final roll = SeededRandom.derived(seed, [bp.index, 4242, wave]);
     final eliteAt =
         bp.purpose == RoomPurpose.challenge ||
-            bp.index >= 2 && roll.chance(0.2 + 0.015 * bp.index)
+            bp.index >= 2 && roll.chance(math.min(0.65, 0.2 + 0.015 * bp.index))
         ? roll.nextInt(bp.waves[wave].length)
         : -1;
     for (final (slot, spot) in bp.waves[wave].indexed) {
-      final type = CombatMath.pickType(bp.index, slot, roll.nextInt(8));
+      final type = EnemyRoster.pick(seed, bp.index, slot, roll.nextInt(8));
       var at = _tileCentre(spot);
       // Reinforcements never appear on top of a hero.
       if (wave > 0 && heroes.any((h) => h.position.distanceTo(at) < 110)) {
@@ -326,8 +483,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
           ? EliteKind.values[1 + roll.nextInt(EliteKind.values.length - 1)]
           : EliteKind.none;
       spawn(type, at + Vector2(slot * 3.0 - 4, slot * 2.0 - 3), elite: elite);
-      // Rats come in packs.
-      if (type.id == 'rat') spawn(type, at + Vector2(8, 6));
+      if (type.pack) spawn(type, at + Vector2(8, 6));
     }
   }
 
@@ -344,9 +500,27 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     fx.burst(at, 0xFF5A3A70, count: 14, speed: 70, size: 5, life: 0.7);
   }
 
-  /// Boss helpers arrive in a circle around [boss].
+  /// Tint of a monster: hues of this bundle's palette, always the same one per
+  /// type. Bosses keep more of their own colours.
+  int monsterColor(EnemyType type) {
+    final colors = blueprint.palette.mobColors;
+    final n = type.id.codeUnits.fold(0, (a, b) => a * 7 + b) + seed;
+    final boss = kBossTypes.contains(type) || kSuperBossTypes.contains(type);
+    return (colors[n % colors.length] & 0xFFFFFF) |
+        (boss ? 0x58000000 : 0x86000000);
+  }
+
+  /// Yanks every hero towards [to], leaving them [keep] units away.
+  void pullHeroes(Vector2 to, double keep) {
+    final d = to - player.position;
+    if (!player.isDead && d.length > keep) {
+      player.pull(d.normalized() * math.min(150, d.length - keep));
+    }
+  }
+
+  /// Helpers arrive in a circle around [boss].
   void summon(Enemy boss, String typeId, int count) {
-    final type = kEnemyTypes.firstWhere((t) => t.id == typeId);
+    final type = enemyTypeById(typeId);
     for (var i = 0; i < count; i++) {
       final a = i * math.pi * 2 / count + boss.stateTime * 9;
       spawn(type, boss.position + Vector2(math.cos(a), math.sin(a)) * 60);
@@ -372,7 +546,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     final busy = _roster
         .where((o) => !o.isBoss && o.isAttacking && o.elite == EliteKind.none)
         .length;
-    return e.elite != EliteKind.none || busy < 3 + roomIndex ~/ 5;
+    return e.elite != EliteKind.none || busy < 3 + math.min(4, roomIndex ~/ 8);
   }
 
   /// Nearest position to [at] where a body of [radius] fits.
@@ -448,7 +622,8 @@ class ApeironGame extends FlameGame with KeyboardEvents {
 
   /// Next step of the class combo.
   void attack() {
-    if (!player.canAttack) return;
+    if (!player.canAttack || inScene) return;
+    _calm = 0;
     _aim();
     final step = player.beginAttack();
     if (step == null) return;
@@ -457,19 +632,26 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     final shot = player.style.shot;
     if (shot != null) {
       Sfx.play(shot == HeroShotKind.arrow ? 'swing' : 'shoot', volume: 0.35);
-      world.add(
-        HeroShot(
-          start: player.position + aim * 14,
-          velocity: aim * (shot == HeroShotKind.arrow ? 430.0 : 330.0),
-          damage: _roll(step.power),
-          kind: shot,
-          knock: step.knock,
-          heavy: step.heavy,
-          blast: step.blast,
-          pierce: step.pierce,
-          heal: step.heal,
-        ),
-      );
+      for (var i = 0; i < step.shots; i++) {
+        final a = angle + (i - (step.shots - 1) / 2) * 0.13;
+        world.add(
+          HeroShot(
+            start: player.position + aim * 14,
+            velocity:
+                Vector2(math.cos(a), math.sin(a)) *
+                (shot == HeroShotKind.arrow ? 430.0 : 330.0),
+            damage: _roll(step.power),
+            kind: shot,
+            trait: player.style.trait,
+            life: math.max(1.1, player.style.aimRange / 250),
+            knock: step.knock,
+            heavy: step.heavy,
+            blast: step.blast,
+            pierce: step.pierce,
+            heal: step.heal,
+          ),
+        );
+      }
       return;
     }
     Sfx.play('swing', volume: step.heavy ? 0.6 : 0.4);
@@ -503,22 +685,32 @@ class ApeironGame extends FlameGame with KeyboardEvents {
         from: player.position,
         knock: step.knock,
         heavy: step.heavy,
+        trait: player.style.trait,
       );
       if (step.heal > 0) player.heal(step.heal);
     }
   }
 
   void dodge() {
-    if (!player.dodge()) return;
+    if (inScene || !player.dodge()) return;
     Sfx.play('dodge', volume: 0.5);
     fx.burst(player.position, 0xFFB0A890, count: 8, speed: 70, size: 4);
   }
 
-  /// Damage of one hero hit; 10% are criticals.
+  /// Damage of one hero hit; at least 10% are criticals.
   int _roll(double power) {
-    final crit = _combatRng.chance(0.1) ? 1.75 : 1.0;
+    final crit = _combatRng.chance(0.1 + stats.crit) ? 1.75 : 1.0;
     final spread = 0.92 + _combatRng.nextDouble() * 0.16;
-    return math.max(1, (player.attackPower * power * crit * spread).round());
+    return math.max(
+      1,
+      (player.attackPower *
+              (1 + stats.damage) *
+              player.fury *
+              power *
+              crit *
+              spread)
+          .round(),
+    );
   }
 
   /// Any damage to an enemy goes through here. Host: applies it, with kill
@@ -529,7 +721,10 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     Vector2? from,
     double knock = 0,
     bool heavy = false,
+    WeaponTrait trait = WeaponTrait.none,
   }) {
+    if (e.isDead) return;
+    _applyTrait(e, dmg, trait);
     if (e.isDead) return;
     final away = from == null ? null : e.position - from;
     fx.burst(
@@ -543,7 +738,13 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       e.flash();
       fx.text(e.position, '$dmg', 0xFFFFF0C0, size: heavy ? 15 : 11);
       Sfx.play('hit');
-      coop!.sendHit(e.netId, dmg, knock: knock, heavy: heavy);
+      coop!.sendHit(
+        e.netId,
+        dmg,
+        knock: knock,
+        heavy: heavy,
+        chill: trait == WeaponTrait.chill,
+      );
       return;
     }
     final dealt = e.hurt(dmg, from: from, knock: knock, heavy: heavy);
@@ -561,15 +762,203 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     if (e.isDead) _onEnemyKilled(e);
   }
 
+  /// Damage still smouldering on each enemy.
+  final _burns = <Enemy, double>{};
+  double _burnTimer = 0;
+
+  void _applyTrait(Enemy e, int dmg, WeaponTrait trait) {
+    switch (trait) {
+      case WeaponTrait.none:
+        break;
+      case WeaponTrait.burn:
+        _burns[e] = (_burns[e] ?? 0) + dmg * 0.45;
+      case WeaponTrait.chill:
+        e.chill(1.5);
+      case WeaponTrait.leech:
+        player.heal((player.maxHp * 0.015).ceil());
+      case WeaponTrait.chain:
+        Enemy? next;
+        var best = 120.0;
+        for (final o in _roster) {
+          final d = o.position.distanceTo(e.position);
+          if (o != e && d < best) {
+            best = d;
+            next = o;
+          }
+        }
+        if (next == null) return;
+        fx.bolt(e.position, next.position, 0xFFE8E8A0);
+        strike(next, math.max(1, (dmg * 0.4).round()));
+    }
+  }
+
+  void _updateBurns(double dt) {
+    if (_burns.isEmpty) return;
+    _burnTimer += dt;
+    if (_burnTimer < 0.5) return;
+    _burnTimer = 0;
+    for (final e in _burns.keys.toList()) {
+      final left = _burns[e]!;
+      if (e.isDead || left < 1) {
+        _burns.remove(e);
+        continue;
+      }
+      final tick = math.max(1, (left * 0.4).round());
+      _burns[e] = left - tick;
+      fx.burst(e.position, 0xFFE07030, count: 5, speed: 40, gravity: -90);
+      strike(e, tick);
+    }
+  }
+
+  /// Thorns strike back at everything close by.
+  void onHeroHurt() {
+    if (stats.thorns <= 0) return;
+    fx.ring(player.position, 70, 0xFF90B070, life: 0.25);
+    for (final e in _roster.toList()) {
+      if (e.position.distanceTo(player.position) <= 70 + e.type.radius) {
+        strike(e, _roll(stats.thorns), from: player.position, knock: 120);
+      }
+    }
+  }
+
+  // ---- utility items ----
+
+  /// Uses one [id] from the bag; false if there is none or it would be wasted.
+  bool useItem(String id) {
+    final item = utilityById(id);
+    if (item == null || inScene || player.isDead) return false;
+    if (bag.countOf(id) == 0 || item.effect == UtilityEffect.revive) {
+      return false;
+    }
+    final strong = 1 + stats.potency;
+    final p = player;
+    switch (item.effect) {
+      case UtilityEffect.heal:
+        if (p.hp >= p.maxHp) return false;
+        p.heal((p.maxHp * item.amount * strong).round());
+      case UtilityEffect.mana:
+        if (p.mp >= p.maxMp) return false;
+        p.restoreMp((p.maxMp * item.amount * strong).round());
+        fx.text(p.position, 'Mana', 0xFF80B0F0);
+      case UtilityEffect.haste:
+        p.hasten(1 + item.amount, item.seconds * strong);
+        fx.text(p.position, 'Quickened', 0xFFF0E080);
+      case UtilityEffect.fury:
+        p.enrage(1 + item.amount, item.seconds * strong);
+        fx.text(p.position, 'Fury', 0xFFF08040);
+      case UtilityEffect.cure:
+        p.cure(item.seconds * strong);
+        fx.text(p.position, 'Cleansed', 0xFF90E080);
+      case UtilityEffect.barrier:
+        p.harden((p.maxHp * item.amount * strong).round(), item.seconds);
+        fx.text(p.position, 'Stoneskin', 0xFFC8C0B0);
+      case UtilityEffect.smoke:
+        _calm = math.max(_calm, item.seconds * strong);
+        fx.burst(
+          p.position,
+          0xFF9A98A0,
+          count: 50,
+          speed: 150,
+          size: 12,
+          life: 1.3,
+          gravity: -30,
+        );
+      case UtilityEffect.fire:
+        fx.explosion(p.position, 105, 0xFFFFB040, 0xFFE04818);
+        shake(8);
+        Sfx.play('boom');
+        for (final e in _roster.toList()) {
+          if (e.position.distanceTo(p.position) <= 105 + e.type.radius) {
+            strike(
+              e,
+              _roll(item.amount * strong),
+              from: p.position,
+              knock: 300,
+              heavy: true,
+            );
+          }
+        }
+      case UtilityEffect.frost:
+        fx.ring(p.position, 320, 0xFFA8D8F8, life: 0.7, width: 12);
+        for (final e in _roster) {
+          e.freeze(item.seconds * strong);
+        }
+      case UtilityEffect.revive:
+        return false;
+    }
+    bag.take(id);
+    Sfx.play('pickup');
+    return true;
+  }
+
+  /// A lethal hit landed: the trinket or a Phoenix Heart may prevent death.
+  int? _cheatDeath() {
+    final int back;
+    if (_secondChances > 0) {
+      _secondChances--;
+      back = (player.maxHp * 0.3).round();
+    } else if (bag.take('phoenix')) {
+      back = (player.maxHp * 0.5).round();
+    } else {
+      return null;
+    }
+    fx
+      ..ring(player.position, 130, 0xFFFFB040, life: 0.8, width: 12)
+      ..burst(player.position, 0xFFFFD070, count: 40, speed: 200, gravity: -80)
+      ..text(player.position, 'Death denied', 0xFFFFD870, size: 16);
+    Sfx.play('levelup');
+    _shockwave(130, 1);
+    return back;
+  }
+
+  // ---- checkpoints and Aperon ----
+
+  RunSave snapshot() => RunSave(
+    seed: seed,
+    room: roomIndex,
+    xp: xpEarned,
+    gold: gold,
+    hp: player.hp,
+    mp: player.mp,
+    kills: kills,
+    blessings: _blessings,
+    secondChances: _secondChances,
+    items: Map.of(bag.items),
+  );
+
+  /// Stores the run if this is a safe moment.
+  void checkpoint() {
+    if (canLeaveSafely) onCheckpoint?.call(snapshot());
+  }
+
+  /// Pays the Aperon for passing main room [index], once.
+  void _payRoom(int index) {
+    if (index <= _lastPaidRoom) return;
+    _lastPaidRoom = index;
+    final earned =
+        AperonRules.forRoom(index + 1) +
+        switch (DungeonGenerator.purposeFor(index)) {
+          RoomPurpose.superboss => AperonRules.perSuperBoss,
+          RoomPurpose.boss => AperonRules.perBoss,
+          _ => 0,
+        };
+    if (DungeonGenerator.purposeFor(index).isBoss) bossesSlain++;
+    if (earned == 0) return;
+    aperon += earned;
+    fx.text(player.position, '+$earned Aperon', 0xFFC8A8F8, size: 13);
+  }
+
   /// Host: a hit reported by the guest.
   void applyRemoteHit(
     int enemyId,
     int dmg, {
     double knock = 0,
     bool heavy = false,
+    bool chill = false,
   }) {
     for (final e in _roster) {
       if (e.netId == enemyId) {
+        if (chill) e.chill(1.5);
         strike(e, dmg, from: remote?.position, knock: knock, heavy: heavy);
         return;
       }
@@ -582,7 +971,10 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   /// Casts the class ability (costs MP, has a cooldown). Returns true if cast.
   bool useAbility() {
     final a = ability;
-    if (!player.spendMp(a.mpCost, rankedCooldown(a, level))) return false;
+    if (inScene) return false;
+    final wait = rankedCooldown(a, level) * (1 - stats.cooldown);
+    if (!player.spendMp(a.mpCost, wait)) return false;
+    _calm = 0;
     Sfx.play('ability');
     _aim();
     final power = rankedPower(a, level);
@@ -711,6 +1103,10 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.keyK) useAbility();
       if (event.logicalKey == LogicalKeyboardKey.space) dodge();
+      final digit = event.logicalKey.keyId - LogicalKeyboardKey.digit1.keyId;
+      if (digit >= 0 && digit < bag.items.length) {
+        useItem(bag.items.keys.elementAt(digit));
+      }
     }
     return KeyEventResult.handled;
   }
@@ -721,18 +1117,31 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   void gainReward(int xp, int goldAmount) {
     kills++;
     xpEarned += xp;
-    gold += goldAmount;
+    _gainGold(goldAmount);
+    _healForKill();
     _applyLevelUps();
   }
 
   /// Switch to the host's room.
-  void mirrorRoom(int index, bool side) {
-    if (index == roomIndex && side == inSideRoom && _mirrored) return;
+  void mirrorRoom(int index, {bool side = false, bool shop = false}) {
+    if (index == roomIndex &&
+        side == inSideRoom &&
+        shop == inShop &&
+        _mirrored) {
+      return;
+    }
+    if (_mirrored && (index > roomIndex || shop)) _payRoom(roomIndex);
     _mirrored = true;
     roomIndex = index;
     inSideRoom = side;
+    inShop = shop;
+    final target = plan.room(index);
     _loadBlueprint(
-      side ? plan.rooms[index].optional! : plan.rooms[index].blueprint,
+      shop
+          ? target.shop!
+          : side
+          ? target.optional!
+          : target.blueprint,
     );
   }
 
@@ -742,33 +1151,19 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   void mirrorPhase(RoomPhase next) {
     if (next == RoomPhase.unlocked && phase != RoomPhase.unlocked) {
       room.unlockDoors();
+      if (inShop) _placeFeatures();
     }
     phase = next;
   }
 
-  // ---- equipment, rewards, shop ----
+  // ---- rewards, shop ----
 
-  /// Equips bag item [itemIndex], applying stat deltas to the hero.
-  void equip(int itemIndex) {
-    final before = inventory.bonus;
-    inventory.equip(itemIndex);
-    _applyBonusDelta(before);
-  }
+  void _gainGold(int amount) => gold += (amount * (1 + stats.gold)).round();
 
-  void unequip(EquipSlot slot) {
-    final before = inventory.bonus;
-    inventory.unequip(slot);
-    _applyBonusDelta(before);
-  }
-
-  void _applyBonusDelta(({int attack, int defense, int maxHp, int maxMp}) b) {
-    final n = inventory.bonus;
-    player.attackPower += n.attack - b.attack;
-    player.defense += n.defense - b.defense;
-    player.maxHp += n.maxHp - b.maxHp;
-    player.maxMp += n.maxMp - b.maxMp;
-    player.hp = player.hp.clamp(1, player.maxHp);
-    player.mp = player.mp.clamp(0, player.maxMp);
+  void _healForKill() {
+    if (stats.killHeal > 0) {
+      player.heal((player.maxHp * stats.killHeal).ceil());
+    }
   }
 
   /// An imp's fuse ran out.
@@ -787,10 +1182,18 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   void _onEnemyKilled(Enemy enemy) {
     removeEnemy(enemy);
     fx
-      ..burst(enemy.position, enemy.type.color, count: 14, size: 5, life: 0.6)
+      ..burst(
+        enemy.position,
+        monsterColor(enemy.type) | 0xFF000000,
+        count: 14,
+        size: 5,
+        life: 0.6,
+      )
       ..ring(enemy.position, enemy.type.radius * 2.2, 0xFFFFFFFF, life: 0.2);
     final special = enemy.elite != EliteKind.none;
-    if (enemy.elite == EliteKind.volatile || enemy.type.id == 'bomber') {
+    _burns.remove(enemy);
+    if (enemy.elite == EliteKind.volatile ||
+        enemy.type.onDeath == DeathEffect.blast) {
       addHazard(
         at: enemy.position,
         radius: 46,
@@ -799,8 +1202,27 @@ class ApeironGame extends FlameGame with KeyboardEvents {
         hurtsEnemies: true,
       );
     }
+    if (enemy.type.onDeath == DeathEffect.pool) {
+      addHazard(
+        at: enemy.position,
+        radius: 50,
+        delay: 0.8,
+        damage: enemy.damage,
+        effect: HitEffect.poison,
+        hot: 0xFFB8E060,
+        cool: 0xFF4A7A2A,
+      );
+    }
+    if (enemy.type.onDeath == DeathEffect.split) {
+      summon(enemy, enemy.type.minion, 2);
+    }
     if (enemy.isBoss) {
-      fx.explosion(enemy.position, 120, 0xFFFFE0A0, enemy.type.color);
+      fx.explosion(
+        enemy.position,
+        120,
+        0xFFFFE0A0,
+        monsterColor(enemy.type) | 0xFF000000,
+      );
       shake(12);
       player.heal((player.maxHp * 0.3).round());
       // Helpers crumble with their master.
@@ -810,37 +1232,40 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       }
     }
     kills++;
-    final xp = enemy.type.xp * (special ? 3 : 1);
+    final xp = Progression.xpAt(enemy.type.xp * (special ? 3 : 1), roomIndex);
     xpEarned += xp;
-    final drop = special
-        ? LootDrop(LootKind.potion, 25 + roomIndex)
-        : LootTable.roll(
-            SeededRandom.derived(seed, [roomIndex, kills, 9001]),
-            boss: enemy.isBoss,
-            room: roomIndex,
-          );
-    if (drop != null) _drop(drop, enemy.position);
-    final gear = GearTable.roll(
-      SeededRandom.derived(seed, [roomIndex, kills, 777]),
-      boss: enemy.isBoss,
-      room: roomIndex,
-    );
-    if (gear != null) {
-      _drop(LootDrop(LootKind.item, gear), enemy.position + Vector2(16, 0));
+    _healForKill();
+    final roll = SeededRandom.derived(seed, [roomIndex, kills, 9001]);
+    final drops = [
+      if (enemy.isBoss) ...[
+        LootDrop(LootKind.gold, LootTable.bossGold(roomIndex)),
+        LootDrop.item(rollUtility(roll)),
+      ] else if (special) ...[
+        const LootDrop(LootKind.heart, 20),
+        if (roll.chance(0.35)) LootDrop.item(rollUtility(roll)),
+      ] else
+        ?LootTable.roll(roll, room: roomIndex),
+    ];
+    for (final (i, drop) in drops.indexed) {
+      _drop(drop, enemy.position + Vector2(i * 22, 0));
     }
-    var goldShare = special ? 10 + roomIndex : 0;
-    gold += goldShare;
-    if (drop != null && drop.kind == LootKind.gold) goldShare += drop.amount;
-    coop?.sendReward(xp, goldShare);
+    final bonus = special ? 10 + roomIndex ~/ 2 : 0;
+    _gainGold(bonus);
+    coop?.sendReward(
+      xp,
+      drops
+          .where((d) => d.kind == LootKind.gold)
+          .fold(bonus, (a, d) => a + d.amount),
+    );
     _applyLevelUps();
   }
 
   void _drop(LootDrop drop, Vector2 at) =>
       world.add(Pickup(drop: drop, at: openSpotNear(at, 8)));
 
-  void _applyLevelUps() {
+  void _applyLevelUps({bool quiet = false}) {
     final newLevel = Progression.levelForXp(xpEarned);
-    if (level < newLevel) {
+    if (level < newLevel && !quiet) {
       Sfx.play('levelup');
       fx
         ..ring(player.position, 60, 0xFFFFE070, life: 0.7, width: 8)
@@ -853,104 +1278,94 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       player.attackPower += Progression.attackPerLevel;
       player.maxMp += Progression.mpPerLevel;
       player.restoreMp(Progression.mpPerLevel);
-      player.heal(Progression.hpPerLevel);
+      player.heal(Progression.hpPerLevel, quiet: quiet);
     }
   }
 
-  /// Applies a collected [LootDrop].
-  void collect(LootDrop drop) {
-    Sfx.play('pickup');
+  /// Applies a collected [LootDrop]; false leaves it on the floor.
+  bool collect(LootDrop drop) {
     switch (drop.kind) {
-      case LootKind.potion:
-        player.heal(drop.amount);
+      case LootKind.heart:
+        player.heal((player.maxHp * drop.amount / 100).round());
       case LootKind.gold:
-        gold += drop.amount;
+        _gainGold(drop.amount);
         fx.text(player.position, '+${drop.amount} gold', 0xFFFFD860);
       case LootKind.item:
-        inventory.add(drop.amount);
-        fx.text(player.position, kEquipment[drop.amount].name, 0xFF9AD8F0);
+        if (!bag.add(drop.item!)) return false;
+        fx.text(player.position, drop.item!.name, 0xFF9AD8F0);
       case LootKind.blessing:
         player.heal(player.maxHp);
         player.attackPower += drop.amount;
+        _blessings += drop.amount;
         fx.text(player.position, 'Blessed: +${drop.amount} attack', 0xFFE0C0FF);
     }
+    Sfx.play('pickup');
+    return true;
   }
 
-  /// Buys [item] with gold; returns false if the hero cannot afford it.
-  bool buy(ShopItem item) {
-    if (gold < item.price) return false;
-    gold -= item.price;
-    switch (item.effect) {
-      case ShopEffect.heal:
-        player.heal(item.amount);
-      case ShopEffect.maxHp:
-        player.maxHp += item.amount;
-        player.heal(item.amount);
-      case ShopEffect.attack:
-        player.attackPower += item.amount;
-      case ShopEffect.defense:
-        player.defense += item.amount;
-    }
+  List<UtilityItem> get merchantOffers => merchantStock(seed, roomIndex);
+
+  /// Buys one [item] with gold; false if poor or the bag has no room.
+  bool buy(UtilityItem item) {
+    final price = item.priceAt(roomIndex);
+    if (gold < price || !bag.add(item)) return false;
+    gold -= price;
+    checkpoint();
     return true;
   }
 
   Vector2 _tileCentre(TilePos t) =>
       Vector2((t.x + 0.5) * tileSize, (t.y + 0.5) * tileSize);
 
-  /// Places what a cleared room offers: portal to its side room (main rooms),
-  /// the merchant (after bosses), and side-room rewards.
+  /// Places what a cleared room offers: portal to its side room, the merchant,
+  /// and side-room rewards.
   void _placeFeatures() {
     if (_featuresPlaced) return;
     _featuresPlaced = true;
     final bp = blueprint;
-    void reward(LootKind kind, int amount, int skip) => world.add(
+    final r = SeededRandom.derived(seed, [bp.index, bp.purpose.index, 6060]);
+    void reward(LootDrop drop, int skip) => world.add(
       Pickup(
-        drop: LootDrop(kind, amount),
+        drop: drop,
         at: _tileCentre(bp.featureSpot(skip: skip)),
       ),
     );
-    if (inSideRoom) {
-      switch (bp.purpose) {
-        case RoomPurpose.treasure:
-          for (var i = 0; i < 3; i++) {
-            reward(LootKind.gold, 20 + bp.index * 2, i * 7);
-          }
-          reward(LootKind.potion, 40, 25);
-        case RoomPurpose.shrine:
-          reward(LootKind.blessing, 3, 0);
-        case RoomPurpose.challenge:
-          for (var i = 0; i < 3; i++) {
-            reward(LootKind.gold, 30 + bp.index * 3, i * 5);
-          }
-        case RoomPurpose.combat:
-        case RoomPurpose.boss:
-          break;
-      }
-      return;
-    }
-    if (bp.purpose == RoomPurpose.boss) {
-      world.add(
-        Trigger(
-          at: _tileCentre(bp.featureSpot()),
-          color: const Color(0xFFC09A3A),
-          onTouch: () => onShop?.call(),
-        ),
-      );
-    }
-    if (plan.rooms[roomIndex].optional != null) {
-      world.add(
-        Trigger(
-          at: _tileCentre(bp.featureSpot(skip: 6)),
-          color: const Color(0xFF3A7AC0),
-          onTouch: _enterSideRoom,
-        ),
-      );
+    switch (bp.purpose) {
+      case RoomPurpose.shop:
+        world.add(
+          Merchant(
+            at: _tileCentre(bp.featureSpot()),
+            onTouch: () => onShop?.call(),
+          ),
+        );
+      case RoomPurpose.treasure:
+        for (var i = 0; i < 3; i++) {
+          reward(LootDrop(LootKind.gold, 20 + bp.index * 2), i * 7);
+        }
+        reward(LootDrop.item(rollUtility(r)), 16);
+        reward(LootDrop.item(rollUtility(r)), 25);
+      case RoomPurpose.shrine:
+        reward(LootDrop(LootKind.blessing, 3 + bp.index ~/ 12), 0);
+      case RoomPurpose.challenge:
+        for (var i = 0; i < 3; i++) {
+          reward(LootDrop(LootKind.gold, 30 + bp.index * 2), i * 5);
+        }
+        reward(LootDrop.item(rollUtility(r)), 18);
+      case RoomPurpose.combat || RoomPurpose.boss || RoomPurpose.superboss:
+        if (plan.room(roomIndex).optional == null) return;
+        world.add(
+          Trigger(
+            at: _tileCentre(bp.featureSpot(skip: 6)),
+            color: const Color(0xFF3A7AC0),
+            onTouch: _enterSideRoom,
+          ),
+        );
     }
   }
 
   void _enterSideRoom() {
     inSideRoom = true;
-    _pendingRoom = plan.rooms[roomIndex].optional!;
+    _pendingRoom = plan.room(roomIndex).optional!;
   }
 
   // ---- frame loop ----
@@ -964,8 +1379,17 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       _hitStop -= real;
       step = real * 0.1;
     }
+    _updateScene(real);
+    if (joystick.isVisible == inScene) {
+      joystick.isVisible = !inScene;
+      for (final b in camera.viewport.children.whereType<ActionButton>()) {
+        b.isVisible = !inScene;
+      }
+    }
+    if (!inScene) _calm = math.max(0, _calm - step);
     super.update(step);
     if (attackHeld) attack();
+    if (!isGuest) _updateBurns(step);
     _updateSpin(step);
     _separate(step);
     _moveCamera(real);
@@ -1031,18 +1455,20 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     }
   }
 
-  /// Transition -> Next: only the new room is kept in the world.
+  /// Transition -> Next: only the new room is kept in the world. Behind every
+  /// boss lies the merchant's room.
   void _nextRoom() {
+    if (inShop) checkpoint();
     phase = RoomPhase.transition;
-    if (!inSideRoom && roomIndex + 1 >= plan.rooms.length) {
-      phase = RoomPhase.victory;
-      coop?.sendEnd(victory: true);
-      onVictory?.call();
+    final shop = plan.room(roomIndex).shop;
+    if (shop != null && !inShop) {
+      inShop = true;
+      _pendingRoom = shop;
       return;
     }
     roomIndex++;
-    inSideRoom = false;
-    _pendingRoom = plan.rooms[roomIndex].blueprint;
+    inSideRoom = inShop = false;
+    _pendingRoom = plan.room(roomIndex).blueprint;
   }
 
   void _loadBlueprint(RoomBlueprint bp) {
@@ -1057,11 +1483,13 @@ class ApeironGame extends FlameGame with KeyboardEvents {
           c is HeroShot ||
           c is Hazard ||
           c is Pickup ||
-          c is Trigger) {
+          c is Trigger ||
+          c is Merchant) {
         c.removeFromParent();
       }
     }
     fx.clear();
+    _burns.clear();
     blueprint = bp;
     room = TestRoom.fromBlueprint(blueprint, tileSize: tileSize);
     player.room = room;
@@ -1072,7 +1500,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     remote?.visible = false;
     _moveCamera(1);
     phase = RoomPhase.combat;
-    if (!isGuest) _startRoom();
+    _enterRoom();
   }
 
   @override
@@ -1086,7 +1514,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     room.unlockDoors();
     Sfx.play('door');
     phase = RoomPhase.unlocked;
+    if (!inSideRoom && !inShop) _payRoom(roomIndex);
     _placeFeatures();
+    if (blueprint.purpose.isBoss) checkpoint();
   }
 }
 

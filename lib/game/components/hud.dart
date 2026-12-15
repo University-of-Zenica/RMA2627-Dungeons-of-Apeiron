@@ -4,15 +4,8 @@ import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 
 import '../apeiron_game.dart';
-import '../generation/room_templates.dart';
+import '../generation/dungeon_generator.dart';
 import 'enemy.dart';
-
-const _actNames = {
-  RoomTheme.crypt: 'Act I: The Crypt',
-  RoomTheme.drowned: 'Act II: The Drowned Halls',
-  RoomTheme.library: 'Act III: The Arcane Library',
-  RoomTheme.forge: 'Act IV: The Ember Forge',
-};
 
 /// Screen-space HUD: hero bars, boss bar, room title, banners and arrows
 /// pointing at the last enemies or the exit.
@@ -42,6 +35,7 @@ class Hud extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
+    if (game.inScene) return _scene(canvas, game.size);
     final p = game.player;
     const x = 112.0, y = 14.0, w = 180.0;
     final hp = p.hp / p.maxHp;
@@ -50,8 +44,12 @@ class Hud extends PositionComponent {
     _text(canvas, '${p.hp} / ${p.maxHp}', x + 6, y, 11);
     _text(
       canvas,
-      'Lv ${game.level}    ${game.gold} gold    '
-      '${game.inSideRoom ? 'Side room' : 'Room ${game.roomIndex + 1} / ${game.plan.rooms.length}'}',
+      'Lv ${game.level}    ${game.gold} gold    ${game.aperon} Aperon    '
+      '${game.inShop
+          ? 'Merchant'
+          : game.inSideRoom
+          ? 'Side room'
+          : 'Room ${game.roomIndex + 1}'}',
       x + 2,
       y + 29,
       12,
@@ -63,10 +61,17 @@ class Hud extends PositionComponent {
 
     if (p.isDead) {
       _centred(canvas, 'You have fallen', size.y * 0.3, 24);
-    } else if (game.phase == RoomPhase.victory) {
-      _centred(canvas, 'The dungeon is conquered!', size.y * 0.3, 24);
     } else if (game.phase == RoomPhase.unlocked) {
       _centred(canvas, 'The way is open', 46, 16, color: 0xFFFFE08A);
+      if (game.canLeaveSafely) {
+        _centred(
+          canvas,
+          'Progress saved - you may leave safely',
+          68,
+          12,
+          color: 0xFF9AD88A,
+        );
+      }
     }
     if (_titleAge < 2.6) _title(canvas, size);
     _arrows(canvas, size);
@@ -80,8 +85,46 @@ class Hud extends PositionComponent {
     final bp = game.blueprint;
     canvas.saveLayer(null, Paint()..color = Color.fromARGB(alpha, 0, 0, 0));
     _centred(canvas, bp.name, size.y * 0.2, 26, color: 0xFFE8D5A0);
-    _centred(canvas, _actNames[bp.theme]!, size.y * 0.2 + 32, 13);
+    _centred(canvas, DungeonGenerator.bundleName(bp), size.y * 0.2 + 32, 13);
     canvas.restore();
+  }
+
+  /// Boss intro: black bars, the name, and for superbosses a slow build-up.
+  void _scene(Canvas canvas, Vector2 size) {
+    final f = game.sceneProgress, grand = game.isSuperScene;
+    final slide = math.min(1.0, math.min(f / 0.12, (1 - f) / 0.1)).clamp(0, 1);
+    final bar = size.y * (grand ? 0.17 : 0.13) * slide;
+    _paint.color = const Color(0xFF000000);
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.x, bar), _paint);
+    canvas.drawRect(Rect.fromLTWH(0, size.y - bar, size.x, bar), _paint);
+    if (grand && game.reveal < 1) {
+      // The room goes dark until the superboss steps out.
+      _paint.color = Color.fromARGB(
+        (150 * slide * (1 - game.reveal)).round(),
+        0,
+        0,
+        0,
+      );
+      canvas.drawRect(Rect.fromLTWH(0, 0, size.x, size.y), _paint);
+    }
+    final bosses = game.enemies.where((e) => e.isBoss);
+    if (bosses.isEmpty || game.reveal <= 0) return;
+    final type = bosses.first.type;
+    final shown = (game.reveal * type.name.length * 1.3).ceil().clamp(
+      1,
+      type.name.length,
+    );
+    final y = size.y - bar - (grand ? 92 : 70);
+    _centred(
+      canvas,
+      type.name.substring(0, shown).toUpperCase(),
+      y,
+      grand ? 40 : 28,
+      color: grand ? 0xFFFFC870 : 0xFFE8D5A0,
+    );
+    if (game.reveal >= 1) {
+      _centred(canvas, type.title, y + (grand ? 50 : 36), grand ? 16 : 13);
+    }
   }
 
   void _bossBar(Canvas canvas, Enemy boss, double width) {

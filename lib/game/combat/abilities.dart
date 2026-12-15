@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../features/character/domain/character_class.dart';
 
 /// One special ability per class, spent with MP. Pure data + scaling maths.
@@ -62,9 +64,16 @@ const kAbilities = <CharacterClass, AbilityData>{
 /// Ability rank grows by 1 every 3 levels (levels 1-3 = rank 1).
 int abilityRank(int level) => 1 + (level - 1) ~/ 3;
 
-/// Rank scaling: +25% power per rank above 1.
-double rankedPower(AbilityData a, int level) =>
-    a.power * (1 + 0.25 * (abilityRank(level) - 1));
+/// Rank scaling: +25% power per rank above 1. Defensive abilities stop growing
+/// early, otherwise deep runs would be spent invulnerable.
+double rankedPower(AbilityData a, int level) {
+  final power = a.power * (1 + 0.25 * (abilityRank(level) - 1));
+  return switch (a.kind) {
+    AbilityKind.shieldWall => math.min(2.4, power),
+    AbilityKind.healingAura => math.min(0.35, power),
+    _ => power,
+  };
+}
 
 /// Cooldown shrinks 5% per rank above 1, never below 60%.
 double rankedCooldown(AbilityData a, int level) =>

@@ -8,6 +8,7 @@ import '../art/game_art.dart';
 import '../art/sfx.dart';
 import '../combat/attack_style.dart';
 import '../combat/enemy_types.dart';
+import '../combat/gear.dart';
 import '../world/test_room.dart';
 
 /// Anything enemies can hurt: the local [Player] or the co-op partner.
@@ -26,6 +27,7 @@ class Player extends PositionComponent
     required this.room,
     required this.joystick,
     required this.style,
+    this.stats = const GearStats(),
     required Vector2 start,
     this.maxHp = 100,
     this.maxMp = 50,
@@ -52,6 +54,7 @@ class Player extends PositionComponent
   TestRoom room;
   final JoystickComponent joystick;
   final AttackStyle style;
+  final GearStats stats;
   int maxHp;
   int maxMp;
   int attackPower;
@@ -98,6 +101,45 @@ class Player extends PositionComponent
   /// Called when HP reaches 0.
   void Function()? onDeath;
 
+  /// Asked before dying; returns the health to come back with, if any.
+  int? Function()? cheatDeath;
+
+  // Temporary effects of utility items.
+  double _haste = 1, _hasteTime = 0;
+  double _fury = 1, _furyTime = 0;
+  double _immune = 0;
+  int _barrier = 0;
+  double _barrierTime = 0;
+
+  double get fury => _furyTime > 0 ? _fury : 1;
+  double get haste => _hasteTime > 0 ? _haste : 1;
+  int get barrier => _barrierTime > 0 ? _barrier : 0;
+
+  void hasten(double factor, double seconds) {
+    _haste = factor;
+    _hasteTime = seconds;
+  }
+
+  void enrage(double factor, double seconds) {
+    _fury = factor;
+    _furyTime = seconds;
+  }
+
+  void cure(double immunity) {
+    _poison = _slow = 0;
+    _immune = immunity;
+  }
+
+  void harden(int amount, double seconds) {
+    _barrier = amount;
+    _barrierTime = seconds;
+  }
+
+  /// Dragged along [d] (total distance) by a boss.
+  void pull(Vector2 d) {
+    if (_dodge <= 0 && _shield <= 0) _impulse.setFrom(d * 10);
+  }
+
   @override
   bool get isDead => hp <= 0;
   bool get isPoisoned => _poison > 0;
@@ -108,7 +150,7 @@ class Player extends PositionComponent
   double get abilityCooldownFraction =>
       (_abilityCooldown / _abilityCooldownMax).clamp(0, 1);
   double get dodgeCooldownFraction =>
-      (_dodgeCooldown / dodgeCooldown).clamp(0, 1);
+      (_dodgeCooldown / (dodgeCooldown * (1 - stats.dodge))).clamp(0, 1);
   int get comboIndex => _combo;
   bool get canAttack => !isDead && _cooldown <= 0 && _dodge <= 0;
 
@@ -116,7 +158,16 @@ class Player extends PositionComponent
   @override
   bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
     if (isDead || _invulnerable > 0 || _shield > 0 || _dodge > 0) return false;
-    final dmg = CombatMath.damageAfterDefense(raw, defense);
+    var dmg = math.max(
+      1,
+      (CombatMath.damageAfterDefense(raw, defense) * (1 - stats.reduction))
+          .round(),
+    );
+    if (barrier > 0) {
+      final soaked = math.min(_barrier, dmg);
+      _barrier -= soaked;
+      dmg -= soaked;
+    }
     _invulnerable = invulnerableTime;
     if (isMounted) {
       game.fx
@@ -125,9 +176,12 @@ class Player extends PositionComponent
       game.shake(4);
     }
     Sfx.play('hurt', volume: 0.5);
-    if (effect == HitEffect.poison) _poison = 3;
-    if (effect == HitEffect.slow) _slow = 1.6;
+    if (_immune <= 0) {
+      if (effect == HitEffect.poison) _poison = 3;
+      if (effect == HitEffect.slow) _slow = 1.6;
+    }
     _hurt(dmg);
+    if (isMounted && !isDead) game.onHeroHurt();
     return true;
   }
 
@@ -147,11 +201,11 @@ class Player extends PositionComponent
   /// Whirlwind animation: the weapon spins around the hero.
   void spin(double seconds) => _spin = seconds;
 
-  void heal(int amount) {
+  void heal(int amount, {bool quiet = false}) {
     if (isDead) return;
     final before = hp;
     hp = (hp + amount).clamp(0, maxHp);
-    if (isMounted && hp > before) {
+    if (!quiet && isMounted && hp > before) {
       game.fx.text(position, '+${hp - before}', 0xFF7CE07C, size: 12);
     }
   }
@@ -159,7 +213,14 @@ class Player extends PositionComponent
   void _hurt(int amount) {
     if (isDead) return;
     hp = (hp - amount).clamp(0, maxHp);
-    if (hp == 0) onDeath?.call();
+    if (hp > 0) return;
+    final back = cheatDeath?.call();
+    if (back != null) {
+      hp = back;
+      _invulnerable = 2;
+      return;
+    }
+    onDeath?.call();
   }
 
   /// Starts the next combo step, or returns null while on cooldown.
@@ -168,7 +229,8 @@ class Player extends PositionComponent
     if (_sinceAttack > _comboWindow) _combo = 0;
     final step = style.combo[_combo];
     _combo = (_combo + 1) % style.combo.length;
-    _cooldown = step.cooldown;
+    final quick = 1 + stats.attackSpeed + (haste > 1 ? 0.2 : 0);
+    _cooldown = step.cooldown / quick;
     _sinceAttack = 0;
     _swing = _swingTime;
     _swingStep = step;
@@ -181,12 +243,13 @@ class Player extends PositionComponent
   bool dodge() {
     if (isDead || _dodge > 0 || _dodgeCooldown > 0) return false;
     _dodge = _dodgeTime;
-    _dodgeCooldown = dodgeCooldown;
+    _dodgeCooldown = dodgeCooldown * (1 - stats.dodge);
     _impulse.setZero();
     return true;
   }
 
   Vector2 get _input {
+    if (game.inScene) return Vector2.zero();
     if (keys.length2 > 0) return keys.normalized();
     return joystick.direction == JoystickDirection.idle
         ? Vector2.zero()
@@ -207,8 +270,12 @@ class Player extends PositionComponent
     _spin = math.max(0, _spin - dt);
     _invulnerable = math.max(0, _invulnerable - dt);
     _slow = math.max(0, _slow - dt);
+    _hasteTime = math.max(0, _hasteTime - dt);
+    _furyTime = math.max(0, _furyTime - dt);
+    _immune = math.max(0, _immune - dt);
+    _barrierTime = math.max(0, _barrierTime - dt);
     if (mp < maxMp) {
-      _mpFrac += mpRegenPerSecond * dt;
+      _mpFrac += mpRegenPerSecond * (1 + stats.mpRegen) * dt;
       final whole = _mpFrac.floor();
       if (whole > 0) {
         _mpFrac -= whole;
@@ -220,8 +287,9 @@ class Player extends PositionComponent
       _poisonTick += dt;
       if (_poisonTick >= 1) {
         _poisonTick = 0;
-        game.fx.text(position, '3', 0xFF9AD04A);
-        _hurt(3);
+        final tick = math.max(3, maxHp ~/ 45);
+        game.fx.text(position, '$tick', 0xFF9AD04A);
+        _hurt(tick);
       }
     }
 
@@ -238,7 +306,8 @@ class Player extends PositionComponent
       _move(moveDir * (_dodgeSpeed * dt));
     } else {
       if (_trail.isNotEmpty) _trail.removeAt(0);
-      final pace = speed * (isSlowed ? 0.55 : 1) * (_swing > 0 ? 0.55 : 1);
+      final pace =
+          speed * haste * (isSlowed ? 0.55 : 1) * (_swing > 0 ? 0.55 : 1);
       _move(input * (pace * dt) + _impulse * dt);
       _impulse.scale(math.max(0, 1 - 10 * dt));
     }
@@ -318,6 +387,21 @@ class Player extends PositionComponent
       fps: _moving ? 12 : 6,
     );
     if (!weaponBehind) _drawWeapon(canvas, c);
+    if (barrier > 0) {
+      _ring
+        ..color = const Color(0xC0C8BCA0)
+        ..strokeWidth = 3;
+      canvas.drawCircle(c - const Offset(0, 4), 21, _ring);
+    }
+    if (_furyTime > 0 || _hasteTime > 0) {
+      _ring
+        ..color = Color(_furyTime > 0 ? 0xA0F07030 : 0xA0F0E070)
+        ..strokeWidth = 2;
+      canvas.drawOval(
+        Rect.fromCenter(center: feet, width: 34, height: 13),
+        _ring,
+      );
+    }
     if (_shield > 0) _drawShield(canvas, c);
   }
 
@@ -335,6 +419,7 @@ class Player extends PositionComponent
         c + Offset(aim.x, aim.y) * 11,
         aimAngle,
         centred: true,
+        recolor: style.recolor,
       );
       return;
     }
@@ -354,7 +439,7 @@ class Player extends PositionComponent
                     math.min(step.halfArc, 2.2) *
                     (2 * f - 1);
     }
-    GameArt.drawWeapon(canvas, sprite, hand, angle);
+    GameArt.drawWeapon(canvas, sprite, hand, angle, recolor: style.recolor);
   }
 
   void _drawShield(Canvas canvas, Offset c) {

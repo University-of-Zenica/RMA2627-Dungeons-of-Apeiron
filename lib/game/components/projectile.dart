@@ -131,6 +131,8 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
     this.blast = 0,
     this.pierce = 0,
     this.heal = 0,
+    this.trait = WeaponTrait.none,
+    this.life = 1.1,
   }) : super(position: start, priority: 60001);
 
   final Vector2 velocity;
@@ -141,28 +143,36 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
   final double blast;
   int pierce;
   final int heal;
-  double _life = 1.1;
+  final WeaponTrait trait;
+
+  /// Seconds of flight left.
+  double life;
   double _t = 0;
   double _puff = 0;
   final _struck = <Enemy>{};
 
   double get _size => kind == HeroShotKind.fireball ? 10 : (heavy ? 7 : 5);
 
-  (int, int) get _colors => switch (kind) {
-    HeroShotKind.arrow => (0xFFE8D8B0, 0xFFFFFFFF),
-    HeroShotKind.arcane => (0xFF5A7AF0, 0xFFD8E4FF),
-    HeroShotKind.holy => (0xFFE0B840, 0xFFFFF8D0),
-    HeroShotKind.fireball => (0xFFF06020, 0xFFFFE080),
+  (int, int) get _colors => switch ((trait, kind)) {
+    (_, HeroShotKind.fireball) => (0xFFF06020, 0xFFFFE080),
+    (WeaponTrait.burn, _) => (0xFFE87830, 0xFFFFE0A0),
+    (WeaponTrait.chill, _) => (0xFF70B8F0, 0xFFE8F8FF),
+    (WeaponTrait.chain, _) => (0xFFD8D070, 0xFFFFFFE0),
+    (WeaponTrait.leech, _) => (0xFFD05060, 0xFFFFD0C8),
+    (_, HeroShotKind.arrow) => (0xFFE8D8B0, 0xFFFFFFFF),
+    (_, HeroShotKind.arcane) => (0xFF5A7AF0, 0xFFD8E4FF),
+    (_, HeroShotKind.holy) => (0xFFE0B840, 0xFFFFF8D0),
   };
 
   @override
   void update(double dt) {
     super.update(dt);
-    _life -= dt;
+    life -= dt;
     _t += dt;
     _puff += dt;
     position.addScaled(velocity, dt);
-    if (_puff > 0.025 && (kind != HeroShotKind.arrow || heavy)) {
+    if (_puff > 0.025 &&
+        (kind != HeroShotKind.arrow || heavy || trait != WeaponTrait.none)) {
       _puff = 0;
       final fire = kind == HeroShotKind.fireball;
       game.fx.burst(
@@ -188,7 +198,7 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
         return;
       }
     }
-    if (_life <= 0 || game.room.stopsShot(Offset(position.x, position.y), 3)) {
+    if (life <= 0 || game.room.stopsShot(Offset(position.x, position.y), 3)) {
       if (blast > 0) return _explode();
       game.fx.burst(position, _colors.$1, count: 5, speed: 70);
       removeFromParent();
@@ -202,6 +212,7 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
       from: from ?? position - velocity,
       knock: knock,
       heavy: heavy,
+      trait: trait,
     );
     if (heal > 0) game.player.heal(heal);
   }

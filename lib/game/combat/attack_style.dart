@@ -1,7 +1,18 @@
-import '../../features/character/domain/character_class.dart';
-
 /// What a hero's ranged attack fires.
 enum HeroShotKind { arrow, arcane, holy, fireball }
+
+/// What a weapon does on top of its damage.
+enum WeaponTrait {
+  none('', ''),
+  burn('Lingering', '45% extra damage over 1.5 s'),
+  chill('Chilling', 'Slows enemies for 1.5 s'),
+  chain('Arcing', 'Jumps to a second enemy for 40% damage'),
+  leech('Leeching', 'Heals 1.5% of max health per hit');
+
+  const WeaponTrait(this.label, this.description);
+  final String label;
+  final String description;
+}
 
 /// One swing/shot of a combo.
 class ComboStep {
@@ -14,6 +25,7 @@ class ComboStep {
     this.lunge = 0,
     this.blast = 0,
     this.pierce = 0,
+    this.shots = 1,
     this.heal = 0,
     this.heavy = false,
   });
@@ -30,9 +42,11 @@ class ComboStep {
   final double knock;
   final double lunge;
 
-  /// Ranged only: splash radius and enemies the shot passes through.
+  /// Ranged only: splash radius, enemies a shot passes through, shots fired
+  /// side by side.
   final double blast;
   final int pierce;
+  final int shots;
 
   /// HP restored per enemy hit.
   final int heal;
@@ -41,101 +55,34 @@ class ComboStep {
   final bool heavy;
 }
 
-/// A class's basic attack: a short combo ending in a heavy finisher.
+/// A weapon's basic attack: a short combo ending in a heavy finisher.
 class AttackStyle {
   const AttackStyle({
     required this.weapon,
     required this.combo,
     required this.aimRange,
     this.shot,
+    this.trait = WeaponTrait.none,
+    this.recolor,
   });
 
   /// Sprite name of the weapon in the hero's hand.
   final String weapon;
+
+  /// Tint (ARGB, alpha = strength) that sets apart weapons sharing a sprite.
+  final int? recolor;
   final List<ComboStep> combo;
 
   /// Enemies within this distance are aimed at automatically.
   final double aimRange;
   final HeroShotKind? shot;
-}
+  final WeaponTrait trait;
 
-const kAttackStyles = <CharacterClass, AttackStyle>{
-  CharacterClass.warrior: AttackStyle(
-    weapon: 'weapon_knight_sword',
-    aimRange: 110,
-    combo: [
-      ComboStep(power: 1.1, cooldown: 0.34, reach: 58, lunge: 120),
-      ComboStep(power: 1.1, cooldown: 0.34, reach: 58, lunge: 120),
-      ComboStep(
-        power: 2.1,
-        cooldown: 0.6,
-        reach: 68,
-        halfArc: 1.7,
-        knock: 300,
-        lunge: 200,
-        heal: 3,
-        heavy: true,
-      ),
-    ],
-  ),
-  CharacterClass.tank: AttackStyle(
-    weapon: 'weapon_big_hammer',
-    aimRange: 110,
-    combo: [
-      ComboStep(
-        power: 1.35,
-        cooldown: 0.5,
-        reach: 60,
-        halfArc: 1.2,
-        knock: 220,
-        lunge: 90,
-      ),
-      ComboStep(
-        power: 2.1,
-        cooldown: 0.8,
-        reach: 72,
-        halfArc: 3.2,
-        knock: 380,
-        lunge: 60,
-        heavy: true,
-      ),
-    ],
-  ),
-  CharacterClass.healer: AttackStyle(
-    weapon: 'weapon_green_magic_staff',
-    aimRange: 220,
-    shot: HeroShotKind.holy,
-    combo: [
-      ComboStep(power: 1.2, cooldown: 0.42, knock: 80),
-      ComboStep(power: 1.2, cooldown: 0.42, knock: 80),
-      ComboStep(
-        power: 1.8,
-        cooldown: 0.6,
-        knock: 240,
-        blast: 46,
-        heal: 2,
-        heavy: true,
-      ),
-    ],
-  ),
-  CharacterClass.mage: AttackStyle(
-    weapon: 'weapon_red_magic_staff',
-    aimRange: 240,
-    shot: HeroShotKind.arcane,
-    combo: [
-      ComboStep(power: 1, cooldown: 0.42, knock: 70),
-      ComboStep(power: 1, cooldown: 0.42, knock: 70),
-      ComboStep(power: 1.8, cooldown: 0.62, knock: 220, blast: 44, heavy: true),
-    ],
-  ),
-  CharacterClass.archer: AttackStyle(
-    weapon: 'weapon_bow',
-    aimRange: 260,
-    shot: HeroShotKind.arrow,
-    combo: [
-      ComboStep(power: 0.8, cooldown: 0.32, knock: 60),
-      ComboStep(power: 0.8, cooldown: 0.32, knock: 60),
-      ComboStep(power: 1.6, cooldown: 0.6, knock: 260, pierce: 3, heavy: true),
-    ],
-  ),
-};
+  /// Average damage multiplier per second against one enemy.
+  double get dps =>
+      combo.fold(0.0, (a, s) => a + s.power * s.shots) /
+      combo.fold(0.0, (a, s) => a + s.cooldown);
+
+  double get attacksPerSecond =>
+      combo.length / combo.fold(0.0, (a, s) => a + s.cooldown);
+}

@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/armory/presentation/armory_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/character/presentation/character_select_screen.dart';
+import '../features/character/presentation/heroes_screen.dart';
 import '../features/dungeon/presentation/game_screen.dart';
 import '../features/multiplayer/data/coop_lobby_repository.dart';
 import '../features/multiplayer/presentation/coop_lobby_screen.dart';
@@ -17,6 +19,8 @@ class Routes {
   static const register = '/register';
   static const home = '/';
   static const character = '/character';
+  static const heroes = '/heroes';
+  static const armory = '/armory';
   static const profile = '/profile';
   static const game = '/game';
   static const shop = '/shop';
@@ -36,6 +40,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.character,
         builder: (_, _) => const CharacterSelectScreen(),
       ),
+      GoRoute(path: Routes.heroes, builder: (_, _) => const HeroesScreen()),
+      GoRoute(path: Routes.armory, builder: (_, _) => const ArmoryScreen()),
       GoRoute(path: Routes.profile, builder: (_, _) => const ProfileScreen()),
       GoRoute(
         path: Routes.game,

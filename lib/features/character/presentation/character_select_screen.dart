@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_router.dart';
 import '../../../app/app_theme.dart';
 import '../domain/character_class.dart';
+import 'pixel_art.dart';
 
 const _countries = [
   'Bosnia and Herzegovina',
@@ -29,7 +30,6 @@ class CharacterSelectScreen extends ConsumerStatefulWidget {
 class _CharacterSelectScreenState extends ConsumerState<CharacterSelectScreen> {
   final _name = TextEditingController();
   CharacterClass _class = CharacterClass.warrior;
-  int _avatar = 0;
   String _country = _countries.first;
   String? _error;
 
@@ -45,12 +45,11 @@ class _CharacterSelectScreenState extends ConsumerState<CharacterSelectScreen> {
       return;
     }
     ref
-        .read(characterProvider.notifier)
+        .read(rosterProvider.notifier)
         .create(
           PlayerCharacter(
             name: _name.text.trim(),
             characterClass: _class,
-            avatarIndex: _avatar,
             country: _country,
           ),
         );
@@ -76,6 +75,7 @@ class _CharacterSelectScreenState extends ConsumerState<CharacterSelectScreen> {
                           )
                         : null,
                     child: ListTile(
+                      leading: PixelSprite(classSprite(c), height: 44),
                       onTap: () => setState(() => _class = c),
                       title: Text(
                         c.displayName,
@@ -97,22 +97,6 @@ class _CharacterSelectScreenState extends ConsumerState<CharacterSelectScreen> {
                 TextField(
                   controller: _name,
                   decoration: const InputDecoration(labelText: 'Hero name'),
-                ),
-                const SizedBox(height: 12),
-                const Text('Avatar'),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (var i = 0; i < avatarIcons.length; i++)
-                      ChoiceChip(
-                        label: Text(
-                          avatarIcons[i],
-                          style: const TextStyle(fontSize: 22),
-                        ),
-                        selected: _avatar == i,
-                        onSelected: (_) => setState(() => _avatar = i),
-                      ),
-                  ],
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(

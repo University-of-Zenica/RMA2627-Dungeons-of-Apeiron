@@ -7,13 +7,13 @@ import 'package:flutter/services.dart';
 
 import 'prop_art.dart';
 
-/// Pixel-art sprites (0x72 "Dungeon Tileset II", CC0) plus our own code-drawn
-/// props, loaded once and kept for the whole app session. Everything degrades
+/// Pixel-art sprites (0x72 "Dungeon Tileset II" and Clint Bellanger's "Tiny
+/// Creatures", both CC0) plus our own code-drawn props, loaded once and kept for the whole app session. Everything degrades
 /// to plain shapes while [ready] is false (unit tests never load the art).
 class GameArt {
   GameArt._();
 
-  static const _dir = 'assets/images/dt2/frames/';
+  static const _dirs = ['assets/images/dt2/frames/', 'assets/images/tc/'];
   static final _sprites = <String, List<Sprite>>{};
   static final _props = <String, Image>{};
   static bool ready = false;
@@ -25,14 +25,18 @@ class GameArt {
     if (ready) return;
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     final names =
-        manifest.listAssets().where((a) => a.startsWith(_dir)).toList()..sort();
+        manifest
+            .listAssets()
+            .where((a) => a.endsWith('.png') && _dirs.any(a.startsWith))
+            .toList()
+          ..sort();
     final frameRe = RegExp(r'^(.*?)(?:_f(\d+))?\.png$');
     final images = await Future.wait([
       for (final path in names)
         Flame.images.load(path.substring('assets/images/'.length)),
     ]);
     for (final (i, path) in names.indexed) {
-      final m = frameRe.firstMatch(path.substring(_dir.length));
+      final m = frameRe.firstMatch(path.substring(path.lastIndexOf('/') + 1));
       if (m == null) continue;
       _sprites.putIfAbsent(m.group(1)!, () => []).add(Sprite(images[i]));
     }
@@ -47,7 +51,8 @@ class GameArt {
   static List<Sprite>? character(String base, {required bool moving}) =>
       (moving ? _sprites['${base}_run_anim'] : null) ??
       _sprites['${base}_idle_anim'] ??
-      _sprites['${base}_anim'];
+      _sprites['${base}_anim'] ??
+      _sprites[base];
 
   static Sprite? still(String name) => _sprites[name]?.first;
 
@@ -58,7 +63,7 @@ class GameArt {
   // frame caused constant garbage collection.
   static final _paint = Paint()..filterQuality = FilterQuality.none;
   static final _shadow = Paint()..color = const Color(0x66000000);
-  static final _filters = <int, ColorFilter>{};
+  static final _filters = <(int, int), ColorFilter>{};
 
   static Paint get pixelPaint => _paint
     ..colorFilter = null
@@ -76,6 +81,8 @@ class GameArt {
     double fps = 8,
     double squash = 1,
     Color? tint,
+    int? recolor,
+    double lean = 0,
     int alpha = 255,
   }) {
     final s = frames[(t * fps).floor() % frames.length];
@@ -83,15 +90,14 @@ class GameArt {
     final h = s.srcSize.y * scale * squash;
     _paint
       ..color = Color.fromARGB(alpha, 255, 255, 255)
-      ..colorFilter = tint == null
+      ..colorFilter = tint == null && recolor == null
           ? null
-          : _filters[tint.toARGB32()] ??= ColorFilter.mode(
-              tint,
-              BlendMode.srcATop,
-            );
+          : _filter(tint?.toARGB32() ?? 0, recolor ?? 0);
     canvas.save();
-    canvas.translate(feet.dx, feet.dy - h);
+    canvas.translate(feet.dx, feet.dy);
+    if (lean != 0) canvas.rotate(lean);
     if (flip) canvas.scale(-1, 1);
+    canvas.translate(0, -h);
     canvas.drawImageRect(
       s.image,
       s.src,
@@ -99,6 +105,33 @@ class GameArt {
       _paint,
     );
     canvas.restore();
+  }
+
+  /// The same colouring for Flutter widgets.
+  static ColorFilter colorFilter({int tint = 0, int recolor = 0}) =>
+      _filter(tint, recolor);
+
+  /// Blends the artwork's colours towards [recolor] by its alpha, keeping the
+  /// shading, then lays [tint] over it. One matrix, so it costs one draw.
+  static ColorFilter _filter(int tint, int recolor) {
+    if (_filters.length > 400) _filters.clear();
+    return _filters[(tint, recolor)] ??= () {
+      double ch(int c, int shift) => ((c >> shift) & 0xFF).toDouble();
+      final k = ch(recolor, 24) / 255, a = ch(tint, 24) / 255;
+      const lum = [0.30, 0.59, 0.11];
+      final m = List<double>.filled(20, 0);
+      for (var row = 0; row < 3; row++) {
+        final shift = 16 - row * 8;
+        final gain = ch(recolor, shift) / 255 * 1.55 * k;
+        for (var col = 0; col < 3; col++) {
+          m[row * 5 + col] =
+              (1 - a) * (gain * lum[col] + (row == col ? 1 - k : 0));
+        }
+        m[row * 5 + 4] = a * ch(tint, shift);
+      }
+      m[18] = 1;
+      return ColorFilter.matrix(m);
+    }();
   }
 
   /// Draws a weapon (sprites point up) rotated by [angle]; held at its grip,
@@ -110,6 +143,7 @@ class GameArt {
     double angle, {
     bool centred = false,
     double scale = 1.4,
+    int? recolor,
   }) {
     final w = sprite.srcSize.x * scale, h = sprite.srcSize.y * scale;
     canvas.save();
@@ -119,7 +153,7 @@ class GameArt {
       sprite.image,
       sprite.src,
       Rect.fromLTWH(-w / 2, centred ? -h / 2 : -h + 3 * scale, w, h),
-      pixelPaint,
+      pixelPaint..colorFilter = recolor == null ? null : _filter(0, recolor),
     );
     canvas.restore();
   }
@@ -143,21 +177,5 @@ class GameArt {
     'mage': 'wizzard_m',
     'archer': 'elf_m',
     'tank': 'dwarf_m',
-  };
-
-  /// Sprite base name per enemy / boss type id.
-  static const enemySprites = {
-    'rat': 'tiny_zombie',
-    'skeleton': 'skelet',
-    'spider': 'swampy',
-    'archer': 'goblin',
-    'cultist': 'necromancer',
-    'wolf': 'chort',
-    'boar': 'orc_warrior',
-    'bomber': 'imp',
-    'boss_warden': 'big_zombie',
-    'boss_widow': 'ogre',
-    'boss_lich': 'orc_shaman',
-    'boss_drake': 'big_demon',
   };
 }

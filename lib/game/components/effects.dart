@@ -103,6 +103,21 @@ class Fx extends Component {
     double width = 5,
   }) => _rings.add(_Ring(Offset(at.x, at.y), from, to, life, color, width));
 
+  /// A crackling line of sparks between two points.
+  void bolt(Vector2 from, Vector2 to, int color) {
+    for (var i = 0; i <= 7; i++) {
+      final p = from + (to - from) * (i / 7);
+      burst(
+        p + Vector2(0, i.isEven ? -5 : 5),
+        color,
+        count: 2,
+        speed: 25,
+        size: 4,
+        life: 0.25,
+      );
+    }
+  }
+
   void slash(
     Vector2 at,
     double angle,
@@ -304,5 +319,10 @@ class Hazard extends PositionComponent with HasGameReference<ApeironGame> {
       ..color = Color.fromARGB(150 + (100 * f).round(), 255, 90, 60)
       ..strokeWidth = 2;
     canvas.drawCircle(Offset.zero, radius, _edge);
+    // A pale outer line keeps it readable on every floor colour.
+    _edge
+      ..color = const Color(0x70FFE8D0)
+      ..strokeWidth = 1;
+    canvas.drawCircle(Offset.zero, radius + 1.5, _edge);
   }
 }

@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart' show protected;
 
 import '../apeiron_game.dart';
 import '../art/game_art.dart';
+import '../combat/bosses.dart';
 import '../combat/enemy_types.dart';
-import '../combat/progression.dart';
 import 'player.dart';
 import 'projectile.dart';
 
@@ -85,7 +85,14 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   final Vector2 _leapFrom = Vector2.zero();
   final Vector2 _leapTo = Vector2.zero();
 
-  bool get isBoss => kBossTypes.contains(type);
+  /// Swings or charges left in the current chain.
+  int _chain = 0;
+
+  /// Monsters take their hue from the bundle's palette.
+  late final int hue = game.monsterColor(type);
+
+  bool get isSuperBoss => kSuperBossTypes.contains(type);
+  bool get isBoss => kBossTypes.contains(type) || isSuperBoss;
   bool get isDead => hp <= 0;
   double get radius => type.radius;
 
@@ -93,7 +100,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   @protected
   double get haste => 1;
   double get pace =>
-      type.speed * (elite == EliteKind.frenzied ? 1.35 : 1) * haste;
+      type.speed *
+      (elite == EliteKind.frenzied ? 1.35 : 1) *
+      (_chill > 0 ? (isBoss ? 0.8 : 0.5) : 1) *
+      haste;
   double get _tempo => elite == EliteKind.frenzied ? 0.7 : 1;
 
   /// Is this enemy currently committing to an attack?
@@ -104,6 +114,19 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   @protected
   Vector2 get toTarget => (target?.position ?? game.player.position) - position;
 
+  double _chill = 0;
+
+  /// Slowed by cold for [seconds].
+  void chill(double seconds) => _chill = math.max(_chill, seconds);
+
+  /// Frozen stiff; bosses are only slowed.
+  void freeze(double seconds) {
+    chill(seconds);
+    if (isBoss || isDead || state == EnemyState.spawn) return;
+    enter(EnemyState.stun);
+    cooldown = seconds;
+  }
+
   /// White blink when struck.
   void flash() => _hitFlash = 0.12;
 
@@ -111,10 +134,13 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   /// interrupt ordinary enemies mid-attack. Returns the HP lost.
   int hurt(int amount, {Vector2? from, double knock = 0, bool heavy = false}) {
     if (isDead) return 0;
-    final steady = isBoss || elite == EliteKind.stalwart;
-    final dealt = elite == EliteKind.stalwart
-        ? math.max(1, (amount * 0.7).round())
-        : amount;
+    final steady = isBoss || type.steady || elite == EliteKind.stalwart;
+    var factor = elite == EliteKind.stalwart ? 0.7 : 1.0;
+    if (!heavy && from != null && blocks(from)) {
+      factor *= 1 - type.guard;
+      game.fx.text(position, 'Blocked', 0xFFB8C8E0, size: 9);
+    }
+    final dealt = math.max(1, (amount * factor).round());
     hp -= dealt;
     flash();
     if (isDead || steady) return dealt;
@@ -128,6 +154,13 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
       cooldown = 0.45;
     }
     return dealt;
+  }
+
+  /// Shield up towards [from]? Attacking or being hit from behind opens it.
+  bool blocks(Vector2 from) {
+    if (type.guard <= 0 || state != EnemyState.approach) return false;
+    final d = from - position;
+    return d.length2 < 1 || d.normalized().dot(aim) > 0.2;
   }
 
   /// Switches state (also used by co-op snapshots on the guest).
@@ -197,10 +230,21 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
       if (d.length > radius && d.normalized().dot(aim) < math.cos(halfArc)) {
         continue;
       }
-      h.takeDamage(damage, effect: type.effect);
+      if (h.takeDamage(damage, effect: type.effect) && type.drain > 0) {
+        mend((maxHp * type.drain).round());
+      }
       any = true;
     }
     return any;
+  }
+
+  /// Regains health (vampires, shamans).
+  void mend(int amount) {
+    if (isDead || hp >= maxHp) return;
+    hp = math.min(maxHp, hp + amount);
+    game.fx
+      ..burst(position, 0xFF70E080, count: 8, speed: 50, gravity: -90)
+      ..text(position, '+$amount', 0xFF70E080, size: 10);
   }
 
   @override
@@ -209,6 +253,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     _t += dt;
     stateTime += dt;
     _hitFlash = math.max(0, _hitFlash - dt);
+    _chill = math.max(0, _chill - dt);
     final dx = position.x - _lastPos.x;
     _moving = (position - _lastPos).length2 > 0.01;
     if (dx.abs() > 0.1 && _knock.length2 < 100) _flip = dx < 0;
@@ -224,11 +269,16 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
       _knock.scale(free ? math.max(0, 1 - 9 * dt) : 0);
     }
     if (state == EnemyState.spawn) {
+      // Bosses step out of the dark during their intro.
+      if (isBoss && game.inScene) stateTime = game.reveal * 0.5;
       if (stateTime >= 0.55) enter(EnemyState.approach);
       return;
     }
+    if (game.calm && !isBoss && (_t + _wobble) % 0.9 < dt) {
+      game.fx.text(position, 'z', 0xFFB0B8D0, size: 10);
+    }
     target = game.nearestHero(position);
-    if (target == null || !game.roomActive) return;
+    if (target == null || !game.roomActive || game.calm) return;
     cooldown = math.max(0, cooldown - dt);
     if (state == EnemyState.stun) {
       if (cooldown <= 0) {
@@ -254,6 +304,15 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
         _charge(dt);
       case EnemyBehavior.explode:
         _bomb(dt);
+      case EnemyBehavior.blink:
+        _blink(dt);
+      case EnemyBehavior.summon ||
+          EnemyBehavior.heal ||
+          EnemyBehavior.lob ||
+          EnemyBehavior.turret:
+        _cast(dt);
+      case EnemyBehavior.slam:
+        _slam(dt);
     }
   }
 
@@ -263,38 +322,199 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     enter(EnemyState.approach);
   }
 
-  /// Rats and skeletons: close in, wind up, lunge with a swing.
+  /// Fighters: close in, wind up, lunge with a swing (or several).
   void _melee(double dt) {
-    final quick = type.id == 'rat';
-    final reach = quick ? 26.0 : 36.0;
+    final reach = type.reach;
     switch (state) {
       case EnemyState.approach:
+        if (type.guard > 0) aimAtTarget();
         if (toTarget.length > reach + 4) {
           walkTo(target!.position, pace, dt);
         } else if (cooldown <= 0 && game.mayAttack(this)) {
           aimAtTarget();
+          _chain = type.swings;
           enter(EnemyState.windup);
         } else {
           _circle(dt, reach + 8);
         }
       case EnemyState.windup:
-        if (stateTime >= (quick ? 0.28 : 0.45) * _tempo) {
-          enter(EnemyState.act);
-          game.fx.slash(
-            position,
-            math.atan2(aim.y, aim.x),
-            reach + 14,
-            0.9,
-            0xFFE8E0D0,
-          );
-        }
+        _swingAfter(type.windup * (_chain < type.swings ? 0.55 : 1));
       case EnemyState.act:
         step(aim, 190, dt);
         if (!_struck) _struck = hitAhead(reach, 1.0);
+        if (stateTime >= 0.14) {
+          if (--_chain > 0) {
+            aimAtTarget();
+            enter(EnemyState.windup);
+          } else {
+            enter(EnemyState.recover);
+          }
+        }
+      case EnemyState.recover:
+        _recover(
+          type.windup < 0.4 ? 0.35 : 0.5 + 0.12 * (type.swings - 1),
+          0.5 + _wobble * 0.6,
+        );
+      default:
+    }
+  }
+
+  void _swingAfter(double seconds) {
+    if (stateTime < seconds * _tempo) return;
+    enter(EnemyState.act);
+    game.fx.slash(
+      position,
+      math.atan2(aim.y, aim.x),
+      type.reach + 14,
+      0.9,
+      0xFFE8E0D0,
+    );
+  }
+
+  /// Wraiths: vanish, appear behind the hero, strike after a beat.
+  void _blink(double dt) {
+    switch (state) {
+      case EnemyState.approach:
+        if (toTarget.length > 240) {
+          walkTo(target!.position, pace, dt);
+        } else {
+          _circle(dt, 120);
+        }
+        if (toTarget.length < 260 && cooldown <= 0 && game.mayAttack(this)) {
+          game.fx.burst(position, 0xFFB0B8E0, count: 16, speed: 80);
+          final side = _wobble * 6.28 + _t;
+          position.setFrom(
+            game.openSpotNear(
+              target!.position +
+                  Vector2(math.cos(side), math.sin(side)) *
+                      (type.reach + radius * 0.5),
+              radius,
+            ),
+          );
+          game.fx.burst(position, 0xFFB0B8E0, count: 16, speed: 80);
+          aimAtTarget();
+          _chain = 1;
+          enter(EnemyState.windup);
+        }
+      case EnemyState.windup:
+        _swingAfter(type.windup);
+      case EnemyState.act:
+        step(aim, 150, dt);
+        if (!_struck) _struck = hitAhead(type.reach, 1.1);
         if (stateTime >= 0.14) enter(EnemyState.recover);
       case EnemyState.recover:
-        _recover(quick ? 0.35 : 0.5, 0.5 + _wobble * 0.6);
+        _recover(0.8, 1.6 + _wobble);
       default:
+    }
+  }
+
+  /// Golems: walk up and smash the ground around themselves.
+  void _slam(double dt) {
+    switch (state) {
+      case EnemyState.approach:
+        if (toTarget.length > type.reach * 0.7) {
+          walkTo(target!.position, pace, dt);
+        } else if (cooldown <= 0 && game.mayAttack(this)) {
+          enter(EnemyState.windup);
+          game.addHazard(
+            at: position,
+            radius: type.reach,
+            delay: type.windup * _tempo,
+            damage: damage,
+            effect: type.effect,
+            hot: 0xFFD8C8A0,
+            cool: 0xFF7A6A58,
+          );
+        }
+      case EnemyState.windup:
+        if (stateTime >= type.windup * _tempo) enter(EnemyState.recover);
+      case EnemyState.recover:
+        _recover(1.0, 0.8 + _wobble * 0.5);
+      default:
+        enter(EnemyState.approach);
+    }
+  }
+
+  /// Casters that keep away: summoners, healers, bombardiers and turrets.
+  void _cast(double dt) {
+    final windup = type.windup * _tempo;
+    switch (state) {
+      case EnemyState.approach:
+        final dist = toTarget.length;
+        final drifts = type.behavior == EnemyBehavior.turret;
+        if (dist > (drifts ? 120 : 200) || !canSeeTarget) {
+          walkTo(target!.position, pace, dt);
+        } else if (dist < (drifts ? 60 : 105)) {
+          if (!step(-toTarget, pace, dt)) _circle(dt, 110);
+        } else {
+          _circle(dt, 140);
+        }
+        if (dist < 250 && canSeeTarget && cooldown <= 0) {
+          aimAtTarget();
+          enter(EnemyState.windup);
+          if (type.behavior == EnemyBehavior.lob) _bombard();
+        }
+      case EnemyState.windup:
+        if (stateTime < windup) return;
+        switch (type.behavior) {
+          case EnemyBehavior.summon when game.enemies.length < 9:
+            game.summon(this, type.minion, 2);
+          case EnemyBehavior.heal when _mendAllies():
+            break;
+          case EnemyBehavior.turret:
+            for (var i = 0; i < type.shots; i++) {
+              shoot(
+                math.atan2(aim.y, aim.x) + i * math.pi * 2 / type.shots,
+                type.shotSpeed,
+                type.shot,
+              );
+            }
+          case EnemyBehavior.lob:
+            break;
+          default:
+            shoot(math.atan2(aim.y, aim.x), type.shotSpeed, type.shot);
+        }
+        enter(EnemyState.recover);
+      case EnemyState.recover:
+        _recover(0.45, switch (type.behavior) {
+          EnemyBehavior.summon => 4.5 + _wobble,
+          EnemyBehavior.heal => 2.4 + _wobble,
+          _ => 1.6 + _wobble * 0.7,
+        });
+      default:
+    }
+  }
+
+  bool _mendAllies() {
+    var any = false;
+    for (final e in game.enemies) {
+      if (e.isDead || e.isBoss || e.hp >= e.maxHp) continue;
+      if (e.position.distanceTo(position) > 170) continue;
+      e.mend((e.maxHp * 0.22).round());
+      any = true;
+    }
+    if (any) game.fx.ring(position, 170, 0xFF70E080, life: 0.5);
+    return any;
+  }
+
+  /// Marks the hero's spot, then spots around it.
+  void _bombard() {
+    final (hot, cool) = type.effect == HitEffect.poison
+        ? (0xFFB8E060, 0xFF4A7A2A)
+        : (0xFFFF9A40, 0xFFB03018);
+    for (var i = 0; i < type.shots; i++) {
+      final a = _t * 3 + i * 2.4;
+      game.addHazard(
+        at:
+            target!.position +
+            Vector2(math.cos(a), math.sin(a)) * (i == 0 ? 0 : 52),
+        radius: 32,
+        delay: type.windup * _tempo + 0.4 + i * 0.14,
+        damage: damage,
+        effect: type.effect,
+        hot: hot,
+        cool: cool,
+      );
     }
   }
 
@@ -308,9 +528,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     step(tangent + pull, pace * 0.55, dt);
   }
 
-  /// Spiders: mark the hero's spot and pounce on it.
+  /// Lurkers and gargoyles: mark the hero's spot and pounce on it.
   void _leap(double dt) {
-    const windup = 0.5, flight = 0.35;
+    final windup = type.windup;
+    const flight = 0.35;
     switch (state) {
       case EnemyState.approach:
         if (toTarget.length > 130 || !canSeeTarget) {
@@ -321,7 +542,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
           enter(EnemyState.windup);
           game.addHazard(
             at: _leapTo,
-            radius: 26,
+            radius: type.reach,
             delay: windup * _tempo + flight,
             damage: damage,
             effect: type.effect,
@@ -346,10 +567,9 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     }
   }
 
-  /// Archers and cultists: keep their distance, aim (thin line), fire.
+  /// Archers and casters: keep their distance, aim (thin line), fire.
   void _kite(double dt) {
-    final archer = type.effect == HitEffect.none;
-    final windup = (archer ? 0.55 : 0.7) * _tempo;
+    final windup = type.windup * _tempo;
     switch (state) {
       case EnemyState.approach:
         final dist = toTarget.length;
@@ -370,48 +590,56 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
         if (stateTime < windup * 0.65) aimAtTarget();
         if (stateTime >= windup) {
           final a = math.atan2(aim.y, aim.x);
-          if (archer) {
-            shoot(a, 290, ShotKind.arrow);
-          } else {
-            for (var i = -1; i <= 1; i++) {
-              shoot(a + i * 0.32, 125, ShotKind.orb);
-            }
+          for (var i = 0; i < type.shots; i++) {
+            shoot(
+              a + (i - (type.shots - 1) / 2) * type.spread,
+              type.shotSpeed,
+              type.shot,
+            );
           }
           enter(EnemyState.recover);
         }
       case EnemyState.recover:
-        _recover(0.4, (archer ? 1.1 : 1.6) + _wobble * 0.6);
+        _recover(0.4, (type.shots == 1 ? 1.1 : 1.6) + _wobble * 0.6);
       default:
     }
   }
 
-  /// Wolves dash past the hero; boars charge until they hit a wall and
-  /// knock themselves out.
+  /// Fiends dash past the hero, werewolves several times in a row; brutes
+  /// charge until they hit a wall and knock themselves out.
   void _charge(double dt) {
-    final boar = type.id == 'boar';
+    final range = math.min(190, type.dashSpeed * type.dashTime);
     switch (state) {
       case EnemyState.approach:
-        if (toTarget.length > (boar ? 190 : 120) || !canSeeTarget) {
+        if (toTarget.length > range || !canSeeTarget) {
           walkTo(target!.position, pace, dt);
         } else if (cooldown <= 0 && game.mayAttack(this)) {
           aimAtTarget();
+          _chain = type.swings;
           enter(EnemyState.windup);
         } else {
           _circle(dt, 90);
         }
       case EnemyState.windup:
-        final w = (boar ? 0.7 : 0.4) * _tempo;
+        final w = type.windup * _tempo * (_chain < type.swings ? 0.7 : 1);
         if (stateTime < w * 0.7) aimAtTarget();
         if (stateTime >= w) enter(EnemyState.act);
       case EnemyState.act:
-        runCharge(dt, boar ? 330 : 380, boar ? 1.0 : 0.32, stunOnWall: boar);
+        runCharge(dt, type.dashSpeed, type.dashTime, stunOnWall: type.wallStun);
+        if (state == EnemyState.recover && --_chain > 0) {
+          aimAtTarget();
+          enter(EnemyState.windup);
+        }
       case EnemyState.recover:
-        _recover(boar ? 0.8 : 0.45, 0.8 + _wobble * 0.6);
+        _recover(
+          type.wallStun ? 0.8 : 0.35 + 0.15 * type.swings,
+          0.8 + _wobble * 0.6,
+        );
       default:
     }
   }
 
-  /// Shared by wolves, boars and bosses.
+  /// Shared by all chargers and bosses.
   @protected
   void runCharge(
     double dt,
@@ -446,7 +674,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
         if (toTarget.length < 36) enter(EnemyState.windup);
       case EnemyState.windup:
         step(toTarget, pace * 0.35, dt);
-        if (stateTime >= 0.6 * _tempo) game.detonate(this);
+        if (stateTime >= type.windup * _tempo) game.detonate(this);
       default:
         enter(EnemyState.approach);
     }
@@ -462,10 +690,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     final c = Offset(radius, radius);
     _drawTelegraph(canvas, c);
     final frames = GameArt.ready
-        ? GameArt.character(
-            GameArt.enemySprites[type.id] ?? '',
-            moving: _moving,
-          )
+        ? GameArt.character(type.sprite, moving: _moving)
         : null;
     if (frames == null) {
       canvas.drawCircle(c, radius, _paint..color = Color(type.color));
@@ -490,7 +715,17 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
         (isBoss ? 4 : 2.9) *
         (special ? 1.25 : 1) /
         frames.first.srcSize.x;
-    var lift = 0.0, squash = 1.0, alpha = 255;
+    var lift = 0.0, squash = 1.0, lean = 0.0, alpha = 255;
+    if (frames.length == 1) {
+      // Still artwork: hop and sway when walking, breathe when idle.
+      final beat = (_t + _wobble) * (_moving ? 10 : 3);
+      if (_moving) {
+        lift = math.sin(beat).abs() * radius * 0.28;
+        lean = math.sin(beat) * 0.09;
+      }
+      squash = 1 + math.sin(beat * (_moving ? 2 : 1)) * 0.035;
+      if (state == EnemyState.act) lean = _flip ? -0.28 : 0.28;
+    }
     Color? tint;
     switch (state) {
       case EnemyState.spawn:
@@ -507,8 +742,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
         lift = 34 * math.sin(math.pi * math.min(1, stateTime / 0.35));
       case EnemyState.stun:
         tint = const Color(0x55A0A0FF);
+        lean = math.sin(_t * 12) * 0.12;
       default:
     }
+    if (_chill > 0) tint ??= const Color(0x6088C0F0);
     if (special) tint ??= Color(elite.color).withAlpha(60);
     if (_hitFlash > 0) tint = const Color(0xE6FFFFFF);
     GameArt.drawAnim(
@@ -521,8 +758,24 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
       squash: squash,
       fps: _moving ? 11 : 6,
       tint: tint,
+      recolor: hue,
+      lean: lean,
       alpha: alpha,
     );
+    if (type.guard > 0 && state == EnemyState.approach) {
+      // The raised shield shows which side is covered.
+      final a = math.atan2(aim.y, aim.x);
+      _stroke
+        ..color = const Color(0xB0C8D8F0)
+        ..strokeWidth = 3;
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: radius + 7),
+        a - 0.8,
+        1.6,
+        false,
+        _stroke,
+      );
+    }
     final top = feet.dy - frames.first.srcSize.y * scale - 6;
     if (state == EnemyState.stun) {
       _paint.color = const Color(0xFFFFE070);
@@ -556,10 +809,10 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     canvas.translate(c.dx, c.dy);
     canvas.rotate(math.atan2(aim.y, aim.x));
     _paint.color = Color.fromARGB(
-      50 + (70 * math.min(1, stateTime * 1.6)).round(),
-      240,
-      60,
-      40,
+      60 + (80 * math.min(1, stateTime * 1.6)).round(),
+      255,
+      64,
+      44,
     );
     canvas.drawRect(
       type.behavior == EnemyBehavior.dash
@@ -573,8 +826,8 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   /// Length of the warning line during a wind-up (0 = none).
   @protected
   double get telegraphLength => switch (type.behavior) {
-    EnemyBehavior.kite => type.effect == HitEffect.none ? 260 : 0,
-    EnemyBehavior.dash => type.id == 'boar' ? 220 : 125,
+    EnemyBehavior.kite => type.shots == 1 ? 260 : 0,
+    EnemyBehavior.dash => math.min(220, type.dashSpeed * type.dashTime + 5),
     _ => 0,
   };
 }

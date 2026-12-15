@@ -7,6 +7,18 @@ import 'package:dungeons_of_apeiron/game/generation/seeded_random.dart';
 import 'package:flame/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Kills every wave of the current room.
+Future<void> _clearRoom(WidgetTester tester, ApeironGame game) async {
+  for (var i = 0; i < 80 && game.phase == RoomPhase.combat; i++) {
+    for (final e in game.enemies.toList()) {
+      e.position.setFrom(game.player.position);
+    }
+    game.player.hp = game.player.maxHp;
+    game.attack();
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   sideRoomTests();
   test('levels follow the XP curve', () {
@@ -40,21 +52,23 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    for (final e in game.enemies.toList()) {
-      e.position.setFrom(game.player.position);
-    }
-    game.attack();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
+    await _clearRoom(tester, game);
     expect(game.phase, RoomPhase.unlocked);
     expect(game.roomIndex, 0);
 
-    game.player.position.x = game.room.width - 8;
+    game.player.position.setValues(
+      game.room.exit.center.dx,
+      game.room.exit.center.dy,
+    );
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(game.roomIndex, 1);
-    expect(game.phase, anyOf(RoomPhase.combat, RoomPhase.unlocked));
+    // Regression: new rooms used to count as cleared on arrival, which
+    // opened the doors and froze every enemy.
+    expect(game.phase, RoomPhase.combat);
+    expect(game.room.doorsLocked, isTrue);
+    expect(game.enemies, isNotEmpty);
     expect(game.blueprint.index, 1);
     expect(game.xpEarned, greaterThan(0));
   });
@@ -65,9 +79,11 @@ void main() {
     await tester.pump();
     await tester.pump();
     game.roomIndex = 3;
-    game.player.position.x = 0;
     game.phase = RoomPhase.unlocked;
-    game.player.position.x = game.room.width - 8;
+    game.player.position.setValues(
+      game.room.exit.center.dx,
+      game.room.exit.center.dy,
+    );
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
     expect(game.roomIndex, 4);
@@ -126,20 +142,19 @@ void sideRoomTests() {
     final idx = game.plan.rooms.indexWhere((r) => r.optional != null);
     expect(idx, greaterThan(0));
     game.roomIndex = idx - 1;
-    game.player.position.x = game.room.width - 8;
+    game.player.position.setValues(
+      game.room.exit.center.dx,
+      game.room.exit.center.dy,
+    );
     game.phase = RoomPhase.unlocked;
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
     expect(game.roomIndex, idx);
 
-    for (final e in game.enemies.toList()) {
-      e.position.setFrom(game.player.position);
-    }
-    game.attack();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
+    await _clearRoom(tester, game);
     expect(game.phase, RoomPhase.unlocked);
 
+    await tester.pump(const Duration(milliseconds: 16));
     final portal = game.world.children.whereType<Trigger>().single;
     game.player.position.setFrom(portal.position);
     await tester.pump(const Duration(milliseconds: 50));
@@ -148,13 +163,11 @@ void sideRoomTests() {
     expect(game.blueprint.purpose, game.plan.rooms[idx].optional!.purpose);
 
     // Finish the side room, leave: next main room.
-    for (final e in game.enemies.toList()) {
-      e.position.setFrom(game.player.position);
-    }
-    game.attack();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
-    game.player.position.x = game.room.width - 8;
+    await _clearRoom(tester, game);
+    game.player.position.setValues(
+      game.room.exit.center.dx,
+      game.room.exit.center.dy,
+    );
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
     expect(game.inSideRoom, isFalse);

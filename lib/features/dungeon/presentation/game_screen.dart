@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../game/apeiron_game.dart';
+import '../../../game/art/sfx.dart';
 import '../../../game/combat/equipment.dart';
 import '../../../game/combat/shop.dart';
 import '../../../game/coop/coop_link.dart';
@@ -31,10 +32,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     super.initState();
     _characters = ref.read(characterProvider.notifier);
     final c = ref.read(characterProvider)?.characterClass;
-    final ranged = c == CharacterClass.archer || c == CharacterClass.mage;
     final coop = widget.coop;
     _game = ApeironGame(
-      seed: coop?.seed ?? 1,
+      useArt: true,
+      // A new dungeon every run (co-op partners share the host's seed).
+      seed: coop?.seed ?? DateTime.now().millisecondsSinceEpoch & 0x7FFFFFFF,
       coop: coop == null
           ? null
           : CoopLink(
@@ -50,7 +52,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       attackPower: c?.attack ?? 10,
       defense: c?.defense ?? 5,
       speed: (c?.speed ?? 110) * 0.75,
-      attackRange: ranged ? 90 : 52,
       heroColor: tintById(ref.read(characterProvider)?.tint ?? 'crimson').color,
       onDeath: _onDeath,
       onVictory: _onVictory,
@@ -76,6 +77,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (coop != null && coop.role == CoopRole.host) {
       ref.read(coopLobbyProvider).closeRoom(coop.code);
     }
+    Sfx.stopAmbient();
     super.dispose();
   }
 

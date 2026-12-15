@@ -94,7 +94,10 @@ void main() {
     }
     host.attack();
     await _frames(tester, 8);
-    guest.player.position.x = guest.room.width - 4;
+    guest.player.position.setValues(
+      guest.room.exit.center.dx,
+      guest.room.exit.center.dy,
+    );
     await _frames(tester, 10);
     expect(host.roomIndex, 1);
     expect(guest.roomIndex, 1);

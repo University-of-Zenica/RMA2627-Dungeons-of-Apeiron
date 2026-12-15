@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flame/components.dart';
 
 import '../apeiron_game.dart';
 import '../combat/enemy_types.dart';
 import '../combat/progression.dart';
+import '../components/effects.dart';
 import '../components/enemy.dart';
 import '../components/projectile.dart';
 import 'coop_transport.dart';
@@ -61,8 +63,16 @@ class CoopLink {
       'dd': p.isDead,
       'r': _game.roomIndex,
       'sd': _game.inSideRoom,
+      'at': _attacks,
+      'aa': (math.atan2(p.aim.y, p.aim.x) * 100).round(),
     };
   }
+
+  int _attacks = 0;
+  int _seenAttacks = 0;
+
+  /// Counts attacks so the partner can show them.
+  void noteAttack() => _attacks++;
 
   Map<String, dynamic> _snapshot() => {
     'r': _game.roomIndex,
@@ -70,16 +80,50 @@ class CoopLink {
     'ph': _game.phase.index,
     'e': [
       for (final e in _game.enemies)
-        if (!e.isDead) [e.netId, e.type.id, e.x.round(), e.y.round(), e.hp],
+        if (!e.isDead)
+          [
+            e.netId,
+            e.type.id,
+            e.x.round(),
+            e.y.round(),
+            e.hp,
+            e.elite.index,
+            e.state.index,
+            (math.atan2(e.aim.y, e.aim.x) * 100).round(),
+          ],
     ],
     'pr': [
       for (final p in _game.world.children.whereType<Projectile>())
-        [p.x.round(), p.y.round()],
+        [p.x.round(), p.y.round(), p.kind.index, (p.heading * 100).round()],
     ],
   };
 
-  void sendHit(int enemyId, int damage) =>
-      transport.send({'t': 'hit', 'id': enemyId, 'dmg': damage});
+  void sendHit(
+    int enemyId,
+    int damage, {
+    double knock = 0,
+    bool heavy = false,
+  }) => transport.send({
+    't': 'hit',
+    'id': enemyId,
+    'dmg': damage,
+    'k': knock.round(),
+    'h': heavy,
+  });
+
+  /// Host: shows a ground warning on the guest's screen too.
+  void sendHazard(Vector2 at, double radius, double delay, int hot, int cool) {
+    if (!isHost) return;
+    transport.send({
+      't': 'hz',
+      'x': at.x.round(),
+      'y': at.y.round(),
+      'r': radius.round(),
+      'd': (delay * 1000).round(),
+      'c1': hot,
+      'c2': cool,
+    });
+  }
 
   void sendDamage(int raw, HitEffect effect) =>
       transport.send({'t': 'dmg', 'raw': raw, 'fx': effect.index});
@@ -100,7 +144,24 @@ class CoopLink {
     if (s is Map && !isHost) _applySnapshot(s);
     switch (m['t']) {
       case 'hit' when isHost:
-        _game.applyRemoteHit(m['id'] as int, m['dmg'] as int);
+        _game.applyRemoteHit(
+          m['id'] as int,
+          m['dmg'] as int,
+          knock: (m['k'] as num? ?? 0).toDouble(),
+          heavy: m['h'] == true,
+        );
+      case 'hz' when !isHost:
+        _game.world.add(
+          Hazard(
+            at: Vector2((m['x'] as num).toDouble(), (m['y'] as num).toDouble()),
+            radius: (m['r'] as num).toDouble(),
+            delay: (m['d'] as num) / 1000,
+            damage: 0,
+            hot: m['c1'] as int,
+            cool: m['c2'] as int,
+            mirror: true,
+          ),
+        );
       case 'dmg' when !isHost:
         _game.player.takeDamage(
           m['raw'] as int,
@@ -131,6 +192,17 @@ class CoopLink {
       color: p['c'] as int,
       dead: p['dd'] == true,
     );
+    final attacks = p['at'] as int? ?? 0;
+    if (attacks != _seenAttacks) {
+      _seenAttacks = attacks;
+      _game.fx.slash(
+        r.position,
+        (p['aa'] as num? ?? 0) / 100,
+        46,
+        0.9,
+        0xFFB8DCFF,
+      );
+    }
   }
 
   void _applySnapshot(Map s) {
@@ -158,17 +230,26 @@ class CoopLink {
           difficulty: _game.blueprint.difficulty,
           mirror: true,
           netId: id,
+          elite: EliteKind.values[row[5] as int],
         );
-        _game.world.add(e);
+        _game.addMirror(e);
       }
       e.netPosition.setValues(
         (row[2] as num).toDouble(),
         (row[3] as num).toDouble(),
       );
-      e.hp = row[4] as int;
+      final hp = row[4] as int;
+      if (hp < e.hp) e.flash();
+      e.hp = hp;
+      final state = EnemyState.values[row[6] as int];
+      if (state != e.state) e.enter(state);
+      final a = (row[7] as num) / 100;
+      e.aim.setValues(math.cos(a), math.sin(a));
     }
     for (final e in byId.values) {
-      if (!seen.contains(e.netId)) e.removeFromParent();
+      if (seen.contains(e.netId)) continue;
+      _game.fx.burst(e.position, e.type.color, count: 14, size: 5);
+      _game.removeEnemy(e);
     }
 
     for (final g in _ghosts) {
@@ -178,6 +259,8 @@ class CoopLink {
     for (final row in (s['pr'] as List).cast<List>()) {
       final g = GhostProjectile(
         Vector2((row[0] as num).toDouble(), (row[1] as num).toDouble()),
+        ShotKind.values[row[2] as int],
+        (row[3] as num) / 100,
       );
       _ghosts.add(g);
       _game.world.add(g);

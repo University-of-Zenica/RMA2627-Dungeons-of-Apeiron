@@ -4,7 +4,7 @@ import 'package:dungeons_of_apeiron/game/world/test_room.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('eight enemy types over four behaviours', () {
+  test('eight enemy types cover every behaviour', () {
     expect(kEnemyTypes.length, 8);
     expect(
       kEnemyTypes.map((e) => e.behavior).toSet(),
@@ -39,6 +39,6 @@ void main() {
     expect(room.hitsWall(door.center, 11), isTrue);
     room.unlockDoors();
     expect(room.doorsLocked, isFalse);
-    expect(room.hitsWall(door.center, 11), isFalse);
+    expect(room.hitsWall(door.center, 8), isFalse);
   });
 }

@@ -12,6 +12,7 @@ import '../features/multiplayer/presentation/coop_lobby_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/shop/presentation/shop_screen.dart';
+import '../features/skills/presentation/skill_tree_screen.dart';
 import '../features/social/presentation/social_screens.dart';
 
 class Routes {
@@ -27,6 +28,7 @@ class Routes {
   static const coop = '/coop';
   static const guilds = '/guilds';
   static const leaderboard = '/leaderboard';
+  static const skills = '/skills';
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -48,12 +50,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) =>
             GameScreen(coop: state.extra as CoopSessionArgs?),
       ),
-      GoRoute(path: Routes.coop, builder: (_, _) => const CoopLobbyScreen()),
+      GoRoute(
+        path: Routes.coop,
+        builder: (_, state) =>
+            CoopLobbyScreen(intent: state.extra as CoopLobbyIntent?),
+      ),
       GoRoute(
         path: Routes.shop,
         builder: (_, state) => ShopScreen(initialTab: state.extra as String?),
       ),
       GoRoute(path: Routes.guilds, builder: (_, _) => const GuildScreen()),
+      GoRoute(path: Routes.skills, builder: (_, _) => const SkillTreeScreen()),
       GoRoute(
         path: Routes.leaderboard,
         builder: (_, _) => const LeaderboardScreen(),

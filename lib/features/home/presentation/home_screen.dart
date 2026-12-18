@@ -11,6 +11,7 @@ import '../../settings/presentation/settings_dialog.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../character/domain/character_class.dart';
 import '../../character/presentation/pixel_art.dart';
+import '../../social/data/guild_social_controller.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -42,17 +43,23 @@ class HomeScreen extends ConsumerWidget {
     final run = hero?.run;
     void go(String route, [Object? extra]) => context.push(route, extra: extra);
     final has = hero != null;
+    // Locked guilds still open: the page says how to unlock them.
+    final guildsOpen = ref.watch(guildsUnlockedProvider);
     final left = <(String, UiIcon, VoidCallback?)>[
       ('Co-op', UiIcon.torches, has ? () => go(Routes.coop) : null),
       ('Leaderboard', UiIcon.trophy, () => go(Routes.leaderboard)),
-      ('Guilds', UiIcon.banner, has ? () => go(Routes.guilds) : null),
+      (
+        'Guilds',
+        guildsOpen ? UiIcon.banner : UiIcon.padlock,
+        has ? () => go(Routes.guilds) : null,
+      ),
       ('Profile', UiIcon.profile, () => go(Routes.profile)),
     ];
     final right = <(String, UiIcon, VoidCallback?)>[
       ('Shop', UiIcon.pouch, has ? () => go(Routes.shop) : null),
       ('Armory', UiIcon.anvil, has ? () => go(Routes.armory) : null),
       ('Heroes', UiIcon.helmet, () => go(Routes.heroes)),
-      ('Skins', UiIcon.palette, has ? () => go(Routes.shop, 'skins') : null),
+      ('Skill tree', UiIcon.star, has ? () => go(Routes.skills) : null),
     ];
     Widget column(List<(String, UiIcon, VoidCallback?)> items) => Column(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,

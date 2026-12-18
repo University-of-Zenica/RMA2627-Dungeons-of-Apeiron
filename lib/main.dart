@@ -15,6 +15,7 @@ import 'features/multiplayer/data/coop_lobby_repository.dart';
 import 'features/multiplayer/data/realtime_coop_lobby.dart';
 import 'features/shop/data/payment_gateway.dart';
 import 'features/shop/data/shop_controller.dart';
+import 'features/social/data/guild_social_repository.dart';
 import 'features/social/data/social_repository.dart';
 
 Future<void> main() async {
@@ -42,6 +43,7 @@ Future<void> main() async {
         ),
         coopLobbyProvider.overrideWithValue(RealtimeCoopLobby()),
         guildRepositoryProvider.overrideWithValue(FirestoreGuildRepository()),
+        guildSocialProvider.overrideWithValue(FirestoreGuildSocialRepository()),
         paymentGatewayProvider.overrideWithValue(
           MockPaymentGateway(log: FirestorePaymentLog()),
         ),

@@ -259,3 +259,19 @@ class LocalCoopLobbyRepository implements CoopLobbyRepository {
 final coopLobbyProvider = Provider<CoopLobbyRepository>(
   (ref) => LocalCoopLobbyRepository(),
 );
+
+/// Why the co-op lobby was opened: to join a code straight away, or to host
+/// a room and invite guild mates or call the guild to arms.
+class CoopLobbyIntent {
+  const CoopLobbyIntent({
+    this.joinCode,
+    this.inviteUids = const [],
+    this.callToArms = false,
+  });
+
+  final String? joinCode;
+
+  /// Guild members (by account id) to invite once the room is up.
+  final List<String> inviteUids;
+  final bool callToArms;
+}

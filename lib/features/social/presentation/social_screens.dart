@@ -5,7 +5,9 @@ import '../../../ui/flags.dart';
 import '../../../ui/paint.dart';
 import '../../../ui/widgets.dart';
 import '../../character/domain/character_class.dart';
+import '../data/guild_social_controller.dart';
 import '../data/social_repository.dart';
+import 'guild_hall.dart';
 
 class LeaderboardScreen extends ConsumerStatefulWidget {
   const LeaderboardScreen({super.key});
@@ -276,150 +278,207 @@ class _GuildState extends ConsumerState<GuildScreen> {
     return colours[id.codeUnits.fold(0, (a, b) => a + b) % colours.length];
   }
 
+  var _tab = _HallTab.chat;
+
   @override
   Widget build(BuildContext context) {
     final s = context.skin;
     final hero = ref.watch(characterProvider);
-    final actions = ref.read(guildActionsProvider);
     final mine = hero?.guildId;
+    final unlocked = ref.watch(guildsUnlockedProvider);
+    Widget body;
+    if (hero == null) {
+      body = Center(
+        child: Text('Create a hero first.', style: UiText.body(s, size: 16)),
+      );
+    } else if (!unlocked) {
+      body = _locked(s);
+    } else if (mine == null) {
+      body = _browse(context, null);
+    } else {
+      body = Column(
+        children: [
+          PlankTabs<_HallTab>(
+            values: _HallTab.values,
+            labels: const ['Chat', 'Members', 'All guilds'],
+            icons: const [UiIcon.scroll, UiIcon.party, UiIcon.banner],
+            selected: _tab,
+            height: 34,
+            onChanged: (t) => setState(() => _tab = t),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: switch (_tab) {
+              _HallTab.chat => GuildChatTab(key: ValueKey(mine), guildId: mine),
+              _HallTab.members => GuildMembersTab(
+                key: ValueKey(mine),
+                guildId: mine,
+              ),
+              _HallTab.guilds => _browse(context, mine),
+            },
+          ),
+        ],
+      );
+    }
     return ApeironPage(
       title: 'Guilds',
       subtitle: 'Brotherhoods of the deep',
-      child: hero == null
-          ? Center(
-              child: Text(
-                'Create a hero first.',
-                style: UiText.body(s, size: 16),
+      child: body,
+    );
+  }
+
+  Widget _locked(UiSkin s) {
+    final best = ref.watch(accountBestRoomProvider);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const UiIconView(UiIcon.padlock, size: 56),
+          const SizedBox(height: 8),
+          Text(
+            'The guild halls open to proven adventurers.',
+            style: UiText.gold(s, size: 16),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Reach room $kGuildUnlockRoom with any hero to join a guild, '
+            'chat with its members and invite them to co-op.\n'
+            'Your best so far: room $best.',
+            textAlign: TextAlign.center,
+            style: UiText.body(s, size: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Every guild, to found, join or leave one.
+  Widget _browse(BuildContext context, String? mine) {
+    final s = context.skin;
+    final actions = ref.read(guildActionsProvider);
+    return Column(
+      children: [
+        if (mine == null)
+          Row(
+            children: [
+              Expanded(
+                child: InsetField(
+                  controller: _name,
+                  hint: 'New guild name',
+                  icon: UiIcon.banner,
+                  height: 40,
+                ),
               ),
-            )
-          : Column(
-              children: [
-                if (mine == null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InsetField(
-                          controller: _name,
-                          hint: 'New guild name',
-                          icon: UiIcon.banner,
-                          height: 40,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      PlankButton(
-                        label: 'Found guild',
-                        primary: true,
-                        height: 40,
-                        onPressed: () async {
-                          final n = _name.text.trim();
-                          if (n.length < 3) {
-                            toastApeiron(
-                              context,
-                              'A guild name needs at least 3 letters.',
-                            );
-                            return;
-                          }
-                          await actions.create(n);
-                          _name.clear();
-                          _reload();
-                        },
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: FutureBuilder<List<Guild>>(
-                    future: _future,
-                    builder: (context, snap) {
-                      if (!snap.hasData) {
-                        return const Center(child: ApeironLoader());
-                      }
-                      return ListView(
-                        padding: const EdgeInsets.only(right: 10),
-                        children: [
-                          for (final g in snap.data!)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: CustomPaint(
-                                painter: _RowPainter(
-                                  s,
-                                  highlight: g.id == mine,
+              const SizedBox(width: 10),
+              PlankButton(
+                label: 'Found guild',
+                primary: true,
+                height: 40,
+                onPressed: () async {
+                  final n = _name.text.trim();
+                  if (n.length < 3) {
+                    toastApeiron(
+                      context,
+                      'A guild name needs at least 3 letters.',
+                    );
+                    return;
+                  }
+                  await actions.create(n);
+                  _name.clear();
+                  _reload();
+                },
+              ),
+            ],
+          ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: FutureBuilder<List<Guild>>(
+            future: _future,
+            builder: (context, snap) {
+              if (!snap.hasData) {
+                return const Center(child: ApeironLoader());
+              }
+              return ListView(
+                padding: const EdgeInsets.only(right: 10),
+                children: [
+                  for (final g in snap.data!)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: CustomPaint(
+                        painter: _RowPainter(s, highlight: g.id == mine),
+                        child: SizedBox(
+                          height: 54,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: Row(
+                              children: [
+                                UiIconView(
+                                  UiIcon.banner,
+                                  size: 40,
+                                  tint: _colour(g.id),
                                 ),
-                                child: SizedBox(
-                                  height: 54,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        UiIconView(
-                                          UiIcon.banner,
-                                          size: 40,
-                                          tint: _colour(g.id),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                g.name,
-                                                style: UiText.gold(s, size: 15),
-                                              ),
-                                              Row(
-                                                children: [
-                                                  const UiIconView(
-                                                    UiIcon.party,
-                                                    size: 16,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    '${g.members} members',
-                                                    style: UiText.dim(s),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        g.name,
+                                        style: UiText.gold(s, size: 15),
+                                      ),
+                                      Row(
+                                        children: [
+                                          const UiIconView(
+                                            UiIcon.party,
+                                            size: 16,
                                           ),
-                                        ),
-                                        if (g.id == mine)
-                                          PlankButton(
-                                            label: 'Leave',
-                                            height: 34,
-                                            onPressed: () async {
-                                              await actions.leave();
-                                              _reload();
-                                            },
-                                          )
-                                        else
-                                          PlankButton(
-                                            label: 'Join',
-                                            primary: true,
-                                            height: 34,
-                                            onPressed: mine != null
-                                                ? null
-                                                : () async {
-                                                    await actions.join(g.id);
-                                                    _reload();
-                                                  },
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '${g.members} members',
+                                            style: UiText.dim(s),
                                           ),
-                                      ],
-                                    ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
+                                if (g.id == mine)
+                                  PlankButton(
+                                    label: 'Leave',
+                                    height: 34,
+                                    onPressed: () async {
+                                      await actions.leave();
+                                      _reload();
+                                    },
+                                  )
+                                else
+                                  PlankButton(
+                                    label: 'Join',
+                                    primary: true,
+                                    height: 34,
+                                    onPressed: mine != null
+                                        ? null
+                                        : () async {
+                                            await actions.join(g.id);
+                                            _reload();
+                                          },
+                                  ),
+                              ],
                             ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
+
+enum _HallTab { chat, members, guilds }

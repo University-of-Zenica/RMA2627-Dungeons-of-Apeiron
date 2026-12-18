@@ -11,12 +11,17 @@ import '../../../game/coop/coop_transport.dart';
 import '../../../ui/widgets.dart';
 import '../../character/domain/character_class.dart';
 import '../../character/presentation/pixel_art.dart';
+import '../../social/data/guild_social_controller.dart';
+import '../../social/data/guild_social_repository.dart';
 import '../data/coop_lobby_repository.dart';
 
 /// Co-op lobby for up to three players: host a room and share its code,
 /// join one, or (host only) resume a saved session with the same party.
 class CoopLobbyScreen extends ConsumerStatefulWidget {
-  const CoopLobbyScreen({super.key});
+  const CoopLobbyScreen({super.key, this.intent});
+
+  /// Join a code at once, or host and invite guild mates.
+  final CoopLobbyIntent? intent;
 
   @override
   ConsumerState<CoopLobbyScreen> createState() => _CoopLobbyScreenState();
@@ -34,11 +39,141 @@ class _CoopLobbyScreenState extends ConsumerState<CoopLobbyScreen> {
 
   PlayerCharacter? get _hero => ref.read(characterProvider);
   bool get _isHost => _slot == 0;
+  late final GuildSocial _social = ref.read(guildSocialActionsProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    final intent = widget.intent;
+    if (intent == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final code = intent.joinCode;
+      if (code != null) {
+        _codeField.text = code;
+        return _join();
+      }
+      await _host();
+      final room = _room;
+      if (!mounted || room == null) return;
+      for (final uid in intent.inviteUids) {
+        await _invite(uid, room.code);
+      }
+      if (intent.callToArms) await _callToArms();
+    });
+  }
+
+  Future<void> _invite(String uid, String code) async {
+    final error = await _social.invite(uid, code);
+    if (!mounted) return;
+    setState(() {});
+    if (error != null) toastApeiron(context, error);
+  }
+
+  Future<void> _callToArms() async {
+    final room = _room;
+    if (room == null) return;
+    final error = await _social.callToArms(
+      room.code,
+      kMaxCoopPlayers - room.members.length,
+    );
+    if (!mounted) return;
+    toastApeiron(
+      context,
+      error ?? 'Your guild has been called to arms.',
+      icon: error == null ? UiIcon.horn : null,
+    );
+  }
+
+  /// Guild mates who are online, to invite into this room.
+  Future<void> _pickGuildMates() async {
+    final room = _room;
+    final guild = _hero?.guildId;
+    if (room == null || guild == null) return;
+    final members = await ref
+        .read(guildSocialProvider)
+        .members(guild)
+        .first
+        .timeout(const Duration(seconds: 8), onTimeout: () => const []);
+    if (!mounted) return;
+    final now = DateTime.now();
+    final online = [
+      for (final m in members)
+        if (m.online(now) && m.uid != _social.uid) m,
+    ];
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: .6),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          final s = ctx.skin;
+          return ApeironDialog(
+            title: 'Invite guild mates',
+            onClose: () => Navigator.of(ctx).pop(),
+            child: online.isEmpty
+                ? Text(
+                    'Nobody from your guild is online right now. '
+                    'Try a call to arms in the guild chat.',
+                    textAlign: TextAlign.center,
+                    style: UiText.body(s, size: 14),
+                  )
+                : SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (final m in online)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: InsetBox(
+                              padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+                              child: Row(
+                                children: [
+                                  UiIconView(
+                                    classIcon(_classOf(m.heroClass)),
+                                    size: 24,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '${m.name}  Lv ${m.level}',
+                                      style: UiText.gold(s, size: 14),
+                                    ),
+                                  ),
+                                  PlankButton(
+                                    label:
+                                        _social.sentInvites[m.uid]?.code ==
+                                            room.code
+                                        ? 'Invited'
+                                        : 'Invite',
+                                    height: 32,
+                                    onPressed:
+                                        _social.sentInvites[m.uid]?.code ==
+                                                room.code ||
+                                            room.isFull
+                                        ? null
+                                        : () async {
+                                            await _invite(m.uid, room.code);
+                                            refresh(() {});
+                                          },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   void dispose() {
     _sub?.cancel();
     _codeField.dispose();
+    final hosted = _room;
+    if (hosted != null && _slot == 0) _social.cancelAllFor(hosted.code);
     // Leaving the lobby without starting gives up the place in the room.
     final room = _room;
     final slot = _slot;
@@ -126,6 +261,7 @@ class _CoopLobbyScreenState extends ConsumerState<CoopLobbyScreen> {
   Future<void> _startAsHost() async {
     final room = _room!;
     await _lobby.start(room.code);
+    unawaited(_social.cancelAllFor(room.code));
     _launch(room.copyWith(started: true));
   }
 
@@ -316,6 +452,68 @@ class _CoopLobbyScreenState extends ConsumerState<CoopLobbyScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  if (_isHost && hero?.guildId != null && !room.isFull) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        PlankButton(
+                          label: 'Invite guild mates',
+                          icon: UiIcon.party,
+                          height: 38,
+                          onPressed: _pickGuildMates,
+                        ),
+                        const SizedBox(width: 8),
+                        PlankButton(
+                          label: 'Call to arms',
+                          icon: UiIcon.horn,
+                          height: 38,
+                          onPressed: _callToArms,
+                        ),
+                      ],
+                    ),
+                    if (_social.sentInvites.values.any(
+                      (i) => i.code == room.code,
+                    ))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final e in _social.sentInvites.entries)
+                              if (e.value.code == room.code)
+                                InsetBox(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    2,
+                                    2,
+                                    2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Invite sent',
+                                        style: UiText.dim(sk, size: 12),
+                                      ),
+                                      RoundButton(
+                                        icon: UiIcon.close,
+                                        size: 26,
+                                        tooltip: 'Withdraw the invite',
+                                        onPressed: () async {
+                                          await _social.cancelInvite(e.key);
+                                          if (mounted) setState(() {});
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
                   if (_isHost)
                     PlankButton(
                       label: 'Start dungeon',

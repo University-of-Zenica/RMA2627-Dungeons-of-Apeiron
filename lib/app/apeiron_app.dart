@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/settings/data/ui_settings.dart';
 import '../features/shop/data/shop_controller.dart';
+import '../features/social/presentation/invite_flow.dart';
 import '../game/art/sfx.dart';
 import '../ui/gui_scale.dart';
 import '../ui/widgets.dart';
@@ -62,7 +63,10 @@ class _ApeironAppState extends ConsumerState<ApeironApp> {
       routerConfig: router,
       builder: (context, child) => SkinScope(
         skin: skin,
-        child: GuiScale(scale: scale, child: child ?? const SizedBox()),
+        child: GuiScale(
+          scale: scale,
+          child: InviteBanner(child: child ?? const SizedBox()),
+        ),
       ),
     );
   }

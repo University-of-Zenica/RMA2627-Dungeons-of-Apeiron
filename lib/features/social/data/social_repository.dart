@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/data/auth_repository.dart';
 import '../../character/domain/character_class.dart';
+import 'guild_social_controller.dart';
 
 class LeaderboardEntry {
   const LeaderboardEntry({
@@ -226,17 +227,22 @@ class GuildActions {
   Future<void> create(String name) async {
     final g = await ref.read(guildRepositoryProvider).create(name);
     _set(g.id);
+    await _social.joined(g.id).catchError((_) {});
   }
 
   Future<void> join(String id) async {
     await ref.read(guildRepositoryProvider).join(id);
     _set(id);
+    await _social.joined(id).catchError((_) {});
   }
+
+  GuildSocial get _social => ref.read(guildSocialActionsProvider);
 
   Future<void> leave() async {
     final id = ref.read(characterProvider)?.guildId;
     if (id == null) return;
     await ref.read(guildRepositoryProvider).leave(id);
+    await _social.left(id).catchError((_) {});
     final h = ref.read(characterProvider)!;
     ref.read(rosterProvider.notifier).update(h.copyWith(clearGuild: true));
   }

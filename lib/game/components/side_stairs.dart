@@ -31,6 +31,12 @@ class SideStairs extends PositionComponent with HasGameReference<ApeironGame> {
 
   double _t = 0;
   bool _used = false;
+
+  /// Waiting for the player's answer to "go down?".
+  bool _asking = false;
+
+  /// Cleared when the player says no; set again once they step off.
+  bool _armed = true;
   late final _StairLight _light = _StairLight(this);
 
   /// 0 to 1 while the stairwell grinds open.
@@ -53,14 +59,29 @@ class SideStairs extends PositionComponent with HasGameReference<ApeironGame> {
   void update(double dt) {
     super.update(dt);
     _t += dt;
-    if (_used || opening < 1 || game.player.isDead) return;
+    if (_used || _asking || opening < 1 || game.player.isDead) return;
     // Step onto the top stair.
     final d = game.player.position - position;
-    if (d.x.abs() < 15 && d.y.abs() < 14) {
-      _used = true;
-      removeFromParent();
-      onTouch();
+    final onStair = d.x.abs() < 15 && d.y.abs() < 14;
+    if (!onStair) {
+      _armed = true;
+      return;
     }
+    if (!_armed) return;
+    final asked = game.askSideRoom();
+    if (asked == null) return _go();
+    _asking = true;
+    asked.then((yes) {
+      _asking = false;
+      if (!isMounted || _used) return;
+      yes ? _go() : _armed = false;
+    });
+  }
+
+  void _go() {
+    _used = true;
+    removeFromParent();
+    onTouch();
   }
 
   final _p = Paint()..isAntiAlias = false;

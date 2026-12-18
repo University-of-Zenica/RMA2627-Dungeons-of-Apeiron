@@ -15,8 +15,9 @@ class FloatingJoystick extends PositionComponent
     this.mirrored = false,
   }) : super(priority: 80);
 
-  /// Left-handed layout: the stick lives on the right side.
-  final bool mirrored;
+  /// Left-handed layout: the stick lives on the right side. Call
+  /// [onGameResize] after changing it.
+  bool mirrored;
 
   final PositionComponent knob;
   final PositionComponent background;

@@ -186,12 +186,30 @@ class Hud extends PositionComponent {
       Offset(mx + md - 8 - lv.width / 2, my + md - 8 - lv.height / 2),
     );
 
-    // Currency and room line.
+    // Currency and room line, its plate as wide as what it shows.
     const ry = my + md + 4;
+    final stats = [
+      (UiIcon.coin, '${game.gold}'),
+      (UiIcon.aperon, '${game.aperon}'),
+      (
+        UiIcon.door,
+        game.inShop
+            ? 'Merchant'
+            : game.inSideRoom
+            ? 'Side room'
+            : 'Room ${game.roomIndex + 1}',
+      ),
+    ];
+    var width = 10.0;
+    for (final (_, v) in stats) {
+      width += 11 + _layout(v, 11.5, 0xFFF6E8C8).width + 14;
+    }
+    // Whole steps of 16 so the plate is not re-baked on every digit.
+    final plate = math.max(bw + 22, (width / 16).ceil() * 16.0);
     art.draw(
       canvas,
-      'statrow',
-      const Size(bw + 70, 22),
+      'statrow:$plate',
+      Size(plate, 22),
       const Offset(mx, ry),
       (c, size) => UiPaint.inset(
         c,
@@ -201,24 +219,16 @@ class Hud extends PositionComponent {
       opacity: .9,
     );
     var x = mx + 14;
-    void stat(UiIcon icon, String value) {
+    for (final (icon, value) in stats) {
       art.icon(canvas, icon, Offset(x, ry + 11), 17);
       final t = _layout(value, 11.5, 0xFFF6E8C8);
       t.paint(canvas, Offset(x + 11, ry + 11 - t.height / 2));
       x += 11 + t.width + 14;
     }
-
-    stat(UiIcon.coin, '${game.gold}');
-    stat(UiIcon.aperon, '${game.aperon}');
-    stat(
-      UiIcon.door,
-      game.inShop
-          ? 'Merchant'
-          : game.inSideRoom
-          ? 'Side room'
-          : 'Room ${game.roomIndex + 1}',
-    );
   }
+
+  /// Bottom of the hero panel; banners start below it.
+  static const panelBottom = 6.0 + 56 + 4 + 22;
 
   void _title(Canvas canvas, Vector2 size) {
     final opacity = math.min(
@@ -236,7 +246,7 @@ class Hud extends PositionComponent {
       canvas,
       'title:${bp.name}',
       Size(w, h),
-      Offset(size.x / 2 - w / 2, size.y * 0.17),
+      Offset(size.x / 2 - w / 2, math.max(size.y * 0.17, panelBottom + 10)),
       (c, s) => HudArt.drawBanner(
         c,
         s,

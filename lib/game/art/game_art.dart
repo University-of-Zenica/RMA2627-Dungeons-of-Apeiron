@@ -144,11 +144,13 @@ class GameArt {
     bool centred = false,
     double scale = 1.4,
     int? recolor,
+    bool flip = false,
   }) {
     final w = sprite.srcSize.x * scale, h = sprite.srcSize.y * scale;
     canvas.save();
     canvas.translate(at.dx, at.dy);
     canvas.rotate(angle);
+    if (flip) canvas.scale(-1, 1);
     canvas.drawImageRect(
       sprite.image,
       sprite.src,

@@ -277,6 +277,25 @@ class HeroRoster {
 
   bool get isFull => heroes.length >= maxHeroes;
 
+  /// Menu skins belong to the account: any hero's purchase counts for all.
+  List<String> get ownedSkins =>
+      {'stone', for (final h in heroes) ...h.ownedSkins}.toList();
+
+  /// The account's menu skin (the selected hero's, kept the same on all).
+  String get uiSkin => active?.uiSkin ?? 'stone';
+
+  /// Every hero with [skin] worn and every owned skin listed, so the
+  /// account-wide skins survive in the per-hero save format.
+  HeroRoster withSkins({String? skin, List<String>? owned}) {
+    final all = owned ?? ownedSkins;
+    final worn = skin ?? uiSkin;
+    return HeroRoster(
+      [for (final h in heroes) h.copyWith(uiSkin: worn, ownedSkins: all)],
+      activeId,
+      savedAt,
+    );
+  }
+
   /// Replaces the hero with the same id, or adds it.
   HeroRoster put(PlayerCharacter hero, {bool select = false}) {
     final known = heroes.any((h) => h.id == hero.id);
@@ -475,7 +494,9 @@ class RosterController extends Notifier<HeroRoster> {
     _loaded = false;
     state = const HeroRoster();
     try {
-      state = _boost(await ref.read(characterRepositoryProvider).load(uid));
+      final loaded = await ref.read(characterRepositoryProvider).load(uid);
+      // Older saves kept skins per hero: share them across the account.
+      state = _boost(loaded.withSkins());
       _loaded = true;
     } catch (_) {
       // Offline: play on, the next save tries again.
@@ -515,6 +536,8 @@ class RosterController extends Notifier<HeroRoster> {
       characterClass: character.characterClass,
       country: character.country,
       guildId: character.guildId,
+      uiSkin: state.heroes.isEmpty ? 'stone' : state.uiSkin,
+      ownedSkins: state.ownedSkins,
     );
     _set(state.put(hero, select: true));
   }
@@ -522,6 +545,10 @@ class RosterController extends Notifier<HeroRoster> {
   void update(PlayerCharacter hero) => _set(state.put(hero));
 
   void select(String id) => _set(HeroRoster(state.heroes, id));
+
+  /// Puts on (and, with [owned], records) an account-wide menu skin.
+  void setSkins({required String skin, List<String>? owned}) =>
+      _set(state.withSkins(skin: skin, owned: owned));
 
   void delete(String id) => _set(state.without(id));
 

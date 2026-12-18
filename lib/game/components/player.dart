@@ -98,6 +98,10 @@ class Player extends PositionComponent
   /// Unit vector the hero attacks towards.
   final Vector2 aim = Vector2(1, 0);
   final Vector2 moveDir = Vector2(1, 0);
+
+  /// Where the held weapon points: the aim while attacking, otherwise the
+  /// way the hero walks.
+  final Vector2 look = Vector2(1, 0);
   final Vector2 _impulse = Vector2.zero();
   final _trail = <Offset>[];
 
@@ -389,6 +393,14 @@ class Player extends PositionComponent
       moveDir.setFrom(input.normalized());
       if (_swing <= 0 && input.x.abs() > 0.1) _facingLeft = input.x < 0;
     }
+    if (_swing > 0 || _sinceAttack < 0.35) {
+      look.setFrom(aim);
+    } else if (_moving) {
+      // Turn smoothly towards the walking direction.
+      look.lerp(moveDir, math.min(1, dt * 14));
+      if (look.length2 < 1e-4) look.setFrom(moveDir);
+      look.normalize();
+    }
     if (_dodge > 0) {
       _dodge -= dt;
       _trail.add(Offset(position.x, position.y));
@@ -466,7 +478,7 @@ class Player extends PositionComponent
         : isSlowed
         ? const Color(0x883F5E8E)
         : (bodyColor.toARGB32() == 0xFF8E2F2F ? null : bodyColor.withAlpha(60));
-    final weaponBehind = aim.y < -0.3 && _swing > 0;
+    final weaponBehind = (_swing > 0 ? aim.y : look.y) < -0.3;
     if (weaponBehind) _drawWeapon(canvas, c);
     GameArt.drawAnim(
       canvas,
@@ -540,12 +552,12 @@ class Player extends PositionComponent
     final side = _facingLeft ? -1.0 : 1.0;
     final aimAngle = math.atan2(aim.y, aim.x);
     if (style.shot == HeroShotKind.arrow) {
-      // The bow always points where the next arrow goes.
+      // The bow points where the hero looks, and at the target when firing.
       GameArt.drawWeapon(
         canvas,
         sprite,
-        c + Offset(aim.x, aim.y) * 11,
-        aimAngle,
+        c + Offset(look.x, look.y) * 11,
+        math.atan2(look.y, look.x),
         centred: true,
         recolor: style.recolor,
       );
@@ -567,7 +579,15 @@ class Player extends PositionComponent
                     math.min(step.halfArc, 2.2) *
                     (2 * f - 1);
     }
-    GameArt.drawWeapon(canvas, sprite, hand, angle, recolor: style.recolor);
+    GameArt.drawWeapon(
+      canvas,
+      sprite,
+      hand,
+      angle,
+      recolor: style.recolor,
+      // Resting in the left hand, the blade is mirrored too.
+      flip: _facingLeft && _swing <= 0 && _spin <= 0,
+    );
   }
 
   void _drawShield(Canvas canvas, Offset c) {

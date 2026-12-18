@@ -71,6 +71,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     this.skin = kStoneSkin,
     this.hudLayout = const HudLayout(),
     this.onInspect,
+    this.onAskSideRoom,
   }) : _partyStart = partyStart ?? (coop == null ? 1 : 2),
        super(world: World());
 
@@ -81,10 +82,53 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   final UiSkin skin;
 
   /// Where the touch buttons sit and how big they are (from the settings).
-  final HudLayout hudLayout;
+  HudLayout hudLayout;
+
+  /// New settings mid-run: shake and vibration are read when used, the
+  /// joystick switches sides and the buttons are rebuilt where they belong.
+  void applyHudLayout(HudLayout layout) {
+    if (identical(layout, hudLayout)) return;
+    final moved =
+        layout.leftHanded != hudLayout.leftHanded ||
+        layout.buttonScale != hudLayout.buttonScale ||
+        !_samePositions(layout, hudLayout);
+    hudLayout = layout;
+    if (!moved || !isLoaded) return;
+    joystick.mirrored = layout.leftHanded;
+    joystick.onGameResize(size);
+    final visible = joystick.isVisible;
+    for (final b in camera.viewport.children.whereType<ActionButton>()) {
+      b.removeFromParent();
+    }
+    final buttons = _buttons();
+    for (final b in buttons) {
+      b.isVisible = visible;
+    }
+    camera.viewport.addAll(buttons);
+  }
+
+  static bool _samePositions(HudLayout a, HudLayout b) {
+    for (final c in HudControl.values) {
+      if (a.centreOf(c) != b.centreOf(c)) return false;
+    }
+    return true;
+  }
 
   /// A finger tapped loot on the floor: show what it is.
   final void Function(LootDrop drop)? onInspect;
+
+  /// The hero stepped on a side-room stairwell: ask whether to go down.
+  /// Gets the side room's purpose; without it the hero always goes.
+  final Future<bool> Function(RoomPurpose purpose)? onAskSideRoom;
+
+  /// Asks (through the UI) whether to take the side-room stairs; null
+  /// when there is nobody to ask and the hero simply goes.
+  Future<bool>? askSideRoom() {
+    final side = plan.room(roomIndex).optional;
+    final ask = onAskSideRoom;
+    if (side == null || ask == null) return null;
+    return ask(side.purpose);
+  }
 
   /// Margins that put [c]'s centre where the layout says.
   EdgeInsets _marginOf(HudControl c) {
@@ -407,47 +451,52 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     camera.viewport.addAll([
       _Vignette(),
       joystick,
-      ActionButton(
-        art: hudArt,
-        icon: player.style.weapon,
-        gen: 'weapons/${loadout.weapon.id}',
-        recolor: player.style.recolor,
-        radius: hudLayout.radiusOf(HudControl.attack),
-        color: const Color(0xFF8E2F2F),
-        margin: _marginOf(HudControl.attack),
-        onPressed: () {
-          attackHeld = true;
-          attack();
-        },
-        onReleased: () => attackHeld = false,
-      ),
-      ActionButton(
-        art: hudArt,
-        symbol: skill.icon,
-        gen: 'skills/${skill.name}_icon',
-        radius: hudLayout.radiusOf(HudControl.ability),
-        color: const Color(0xFF3A5A8E),
-        margin: _marginOf(HudControl.ability),
-        onPressed: useAbility,
-        cooldown: () => player.abilityCooldownFraction,
-        enabled: () => player.mp >= skill.mp,
-      ),
-      ActionButton(
-        art: hudArt,
-        symbol: classMove.icon,
-        gen: 'skills/${classMove.name}_icon',
-        radius: hudLayout.radiusOf(HudControl.dodge),
-        color: const Color(0xFF3F6B4A),
-        margin: _marginOf(HudControl.dodge),
-        onPressed: dodge,
-        cooldown: () => player.dodgeCooldownFraction,
-      ),
+      ..._buttons(),
       ItemBelt(this),
       Hud(this),
     ]);
     camera.viewfinder.anchor = Anchor.center;
     _moveCamera(1);
   }
+
+  /// Attack, weapon skill and class move, placed by [hudLayout].
+  List<ActionButton> _buttons() => [
+    ActionButton(
+      art: hudArt,
+      icon: player.style.weapon,
+      gen: 'weapons/${loadout.weapon.id}',
+      recolor: player.style.recolor,
+      radius: hudLayout.radiusOf(HudControl.attack),
+      color: const Color(0xFF8E2F2F),
+      margin: _marginOf(HudControl.attack),
+      onPressed: () {
+        attackHeld = true;
+        attack();
+      },
+      onReleased: () => attackHeld = false,
+    ),
+    ActionButton(
+      art: hudArt,
+      symbol: skill.icon,
+      gen: 'skills/${skill.name}_icon',
+      radius: hudLayout.radiusOf(HudControl.ability),
+      color: const Color(0xFF3A5A8E),
+      margin: _marginOf(HudControl.ability),
+      onPressed: useAbility,
+      cooldown: () => player.abilityCooldownFraction,
+      enabled: () => player.mp >= skill.mp,
+    ),
+    ActionButton(
+      art: hudArt,
+      symbol: classMove.icon,
+      gen: 'skills/${classMove.name}_icon',
+      radius: hudLayout.radiusOf(HudControl.dodge),
+      color: const Color(0xFF3F6B4A),
+      margin: _marginOf(HudControl.dodge),
+      onPressed: dodge,
+      cooldown: () => player.dodgeCooldownFraction,
+    ),
+  ];
 
   // ---- camera ----
 

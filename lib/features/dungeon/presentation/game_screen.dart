@@ -13,6 +13,7 @@ import '../../../game/combat/run_save.dart';
 import '../../../game/combat/utility_items.dart';
 import '../../../game/coop/coop_link.dart';
 import '../../../game/coop/coop_transport.dart';
+import '../../../game/generation/room_blueprint.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../character/domain/character_class.dart';
 import '../../character/presentation/pixel_art.dart';
@@ -93,6 +94,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       skin: ref.read(uiSkinProvider),
       hudLayout: ref.read(uiSettingsProvider).hud,
       onInspect: _inspect,
+      onAskSideRoom: _askSideRoom,
       onDeath: _onDeath,
       onShop: _onShop,
       onCheckpoint: _onCheckpoint,
@@ -229,6 +231,40 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     if (!leave) return _game.resumeEngine();
     safe ? _bank(save: _game.snapshot()) : _bank(endRun: true);
     _exit();
+  }
+
+  /// The hero stepped on a side-room stairwell: go down or stay?
+  Future<bool> _askSideRoom(RoomPurpose purpose) async {
+    if (!mounted || _dialogOpen) return false;
+    _dialogOpen = true;
+    if (widget.coop == null) _game.pauseEngine();
+    final go = await askApeiron(
+      context,
+      title: 'A hidden stairwell',
+      message:
+          '${switch (purpose) {
+            RoomPurpose.treasure => 'The stairs lead down to a treasure vault.',
+            RoomPurpose.shrine => 'The stairs lead down to an old shrine.',
+            RoomPurpose.challenge => 'Something waits below: a challenge room with extra monsters and extra loot.',
+            _ => 'The stairs lead down to a side room.',
+          }}\n\nTake the stairs?'
+          '${widget.coop == null ? '' : ' Your party goes with you.'}',
+      confirm: 'Go down',
+      cancel: 'Stay',
+    );
+    _dialogOpen = false;
+    if (mounted && widget.coop == null) _game.resumeEngine();
+    return go;
+  }
+
+  /// Settings over a paused game (a partner keeps playing in co-op).
+  Future<void> _openSettings() async {
+    if (_dialogOpen) return;
+    _dialogOpen = true;
+    if (widget.coop == null) _game.pauseEngine();
+    await showSettings(context, inRun: true);
+    _dialogOpen = false;
+    if (mounted) _game.resumeEngine();
   }
 
   void _onCoopEnd() {
@@ -566,6 +602,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Control settings take effect at once, even mid-run.
+    ref.listen(
+      uiSettingsProvider.select((s) => s.hud),
+      (_, hud) => _game.applyHudLayout(hud),
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -622,7 +663,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                         icon: UiIcon.gear,
                         size: 40,
                         tooltip: 'Settings',
-                        onPressed: () => showSettings(context, inRun: true),
+                        onPressed: _openSettings,
                       ),
                       const SizedBox(width: 6),
                       RoundButton(

@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flutter/services.dart';
 
+import '../../ui/gen_art.dart';
 import '../apeiron_game.dart';
 import '../art/game_art.dart';
 import '../art/sfx.dart';
@@ -10,6 +12,7 @@ import '../combat/attack_style.dart';
 import '../combat/enemy_types.dart';
 import '../combat/gear.dart';
 import '../world/test_room.dart';
+import 'floating_joystick.dart';
 
 /// Anything enemies can hurt: the local [Player] or the co-op partner.
 abstract interface class Damageable {
@@ -52,7 +55,7 @@ class Player extends PositionComponent
   static const _swingTime = 0.18;
 
   TestRoom room;
-  final JoystickComponent joystick;
+  final FloatingJoystick joystick;
   final AttackStyle style;
   final GearStats stats;
   int maxHp;
@@ -144,20 +147,84 @@ class Player extends PositionComponent
   bool get isDead => hp <= 0;
   bool get isPoisoned => _poison > 0;
   bool get isSlowed => _slow > 0;
-  bool get shielded => _shield > 0;
+  bool get shielded => _shield > 0 || _guard > 0;
   bool get isDodging => _dodge > 0;
+  bool get isGuarding => _guard > 0;
+
+  // Skill states (seconds left).
+  double _guard = 0, _parry = 0, _tough = 0, _heavyFeet = 0;
+  double _walkFactor = 1;
+  double _dodgeSpeedNow = _dodgeSpeed;
+
+  /// Blocks everything for [seconds] (Bulwark); hits are reported to the
+  /// game so it can throw attackers back.
+  void guard(double seconds) => _guard = seconds;
+
+  /// Riposte: the next hit within [seconds] is turned into a counter.
+  void parry(double seconds) => _parry = seconds;
+
+  /// Takes half damage for [seconds].
+  void toughen(double seconds) => _tough = seconds;
+
+  /// Walks at [factor] of normal speed for [seconds] (0 = stands still).
+  void plant(double seconds, double factor) {
+    _heavyFeet = seconds;
+    _walkFactor = factor;
+  }
+
+  /// Untouchable for [seconds].
+  void protect(double seconds) =>
+      _invulnerable = math.max(_invulnerable, seconds);
+
+  /// The ability button is ready again at once.
+  void readySkill() => _abilityCooldown = 0;
+
+  /// Puts the class move on [seconds] of cooldown.
+  void moveUsed(double seconds) {
+    _dodgeCooldown = seconds;
+    _moveCooldownMax = seconds;
+  }
+
+  double _moveCooldownMax = dodgeCooldown;
+  bool get moveReady => !isDead && _dodge <= 0 && _dodgeCooldown <= 0;
+
+  /// A dash along the movement direction: [speed] for [seconds].
+  void dash(double seconds, double speed) {
+    _dodge = seconds;
+    _dodgeSpeedNow = speed;
+    _impulse.setZero();
+  }
+
+  /// Moves at once by [d], stopped by walls.
+  void shift(Vector2 d) {
+    const steps = 6;
+    for (var i = 0; i < steps; i++) {
+      _move(d / steps.toDouble());
+    }
+  }
+
   double get abilityCooldownLeft => _abilityCooldown;
   double get abilityCooldownFraction =>
       (_abilityCooldown / _abilityCooldownMax).clamp(0, 1);
   double get dodgeCooldownFraction =>
-      (_dodgeCooldown / (dodgeCooldown * (1 - stats.dodge))).clamp(0, 1);
+      (_dodgeCooldown / _moveCooldownMax).clamp(0, 1);
   int get comboIndex => _combo;
   bool get canAttack => !isDead && _cooldown <= 0 && _dodge <= 0;
 
   /// Applies enemy damage (reduced by defence). Returns true if it landed.
   @override
   bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
-    if (isDead || _invulnerable > 0 || _shield > 0 || _dodge > 0) return false;
+    if (isDead || _invulnerable > 0 || _dodge > 0) return false;
+    if (_parry > 0) {
+      _parry = 0;
+      if (isMounted) game.onParry();
+      return false;
+    }
+    if (_shield > 0 || _guard > 0) {
+      if (_guard > 0 && isMounted) game.onGuardBlock();
+      return false;
+    }
+    if (isMounted && game.godMode) return false;
     var dmg = math.max(
       1,
       (CombatMath.damageAfterDefense(raw, defense) * (1 - stats.reduction))
@@ -168,12 +235,16 @@ class Player extends PositionComponent
       _barrier -= soaked;
       dmg -= soaked;
     }
+    if (_tough > 0) dmg = math.max(1, dmg ~/ 2);
     _invulnerable = invulnerableTime;
     if (isMounted) {
       game.fx
         ..text(position, '$dmg', 0xFFFF5040, size: 13)
         ..burst(position, 0xFFB02020, count: 8);
       game.shake(4);
+      if (game.useArt && game.hudLayout.vibration) {
+        HapticFeedback.lightImpact().ignore();
+      }
     }
     Sfx.play('hurt', volume: 0.5);
     if (_immune <= 0) {
@@ -193,6 +264,13 @@ class Player extends PositionComponent
     return true;
   }
 
+  /// Spends [amount] health on a skill; never kills.
+  void pay(int amount) {
+    if (isDead) return;
+    hp = math.max(1, hp - amount);
+    if (isMounted) game.fx.text(position, '-$amount', 0xFFD02030, size: 12);
+  }
+
   void restoreMp(int amount) => mp = (mp + amount).clamp(0, maxMp);
 
   /// Blocks all damage and reflects projectiles for [seconds].
@@ -210,8 +288,17 @@ class Player extends PositionComponent
     }
   }
 
+  /// Co-op: rises again with [health] HP and a moment of safety.
+  void revive(int health) {
+    if (!isDead) return;
+    hp = health.clamp(1, maxHp);
+    _poison = 0;
+    _invulnerable = 2;
+  }
+
   void _hurt(int amount) {
     if (isDead) return;
+    if (isMounted && game.godMode) return;
     hp = (hp - amount).clamp(0, maxHp);
     if (hp > 0) return;
     final back = cheatDeath?.call();
@@ -243,7 +330,8 @@ class Player extends PositionComponent
   bool dodge() {
     if (isDead || _dodge > 0 || _dodgeCooldown > 0) return false;
     _dodge = _dodgeTime;
-    _dodgeCooldown = dodgeCooldown * (1 - stats.dodge);
+    _dodgeSpeedNow = _dodgeSpeed;
+    moveUsed(dodgeCooldown * (1 - stats.dodge));
     _impulse.setZero();
     return true;
   }
@@ -251,9 +339,7 @@ class Player extends PositionComponent
   Vector2 get _input {
     if (game.inScene) return Vector2.zero();
     if (keys.length2 > 0) return keys.normalized();
-    return joystick.direction == JoystickDirection.idle
-        ? Vector2.zero()
-        : joystick.relativeDelta;
+    return joystick.delta.isZero() ? Vector2.zero() : joystick.relativeDelta;
   }
 
   @override
@@ -266,6 +352,10 @@ class Player extends PositionComponent
     _abilityCooldown = math.max(0, _abilityCooldown - dt);
     _dodgeCooldown = math.max(0, _dodgeCooldown - dt);
     _shield = math.max(0, _shield - dt);
+    _guard = math.max(0, _guard - dt);
+    _parry = math.max(0, _parry - dt);
+    _tough = math.max(0, _tough - dt);
+    _heavyFeet = math.max(0, _heavyFeet - dt);
     _swing = math.max(0, _swing - dt);
     _spin = math.max(0, _spin - dt);
     _invulnerable = math.max(0, _invulnerable - dt);
@@ -303,11 +393,16 @@ class Player extends PositionComponent
       _dodge -= dt;
       _trail.add(Offset(position.x, position.y));
       if (_trail.length > 6) _trail.removeAt(0);
-      _move(moveDir * (_dodgeSpeed * dt));
+      _move(moveDir * (_dodgeSpeedNow * dt));
     } else {
       if (_trail.isNotEmpty) _trail.removeAt(0);
       final pace =
-          speed * haste * (isSlowed ? 0.55 : 1) * (_swing > 0 ? 0.55 : 1);
+          speed *
+          haste *
+          (isSlowed ? 0.55 : 1) *
+          (_swing > 0 ? 0.55 : 1) *
+          (_heavyFeet > 0 ? _walkFactor : 1) *
+          (_guard > 0 ? 0.3 : 1);
       _move(input * (pace * dt) + _impulse * dt);
       _impulse.scale(math.max(0, 1 - 10 * dt));
     }
@@ -403,11 +498,44 @@ class Player extends PositionComponent
       );
     }
     if (_shield > 0) _drawShield(canvas, c);
+    if (_guard > 0) _drawGuard(canvas, c);
+    if (_parry > 0) {
+      _ring
+        ..color = const Color(0xE0FFFFFF)
+        ..strokeWidth = 2;
+      canvas.drawArc(
+        Rect.fromCircle(center: c - const Offset(0, 4), radius: 18),
+        math.atan2(aim.y, aim.x) - .8,
+        1.6,
+        false,
+        _ring,
+      );
+    }
   }
 
+  /// Bulwark: a tower shield planted towards the aim.
+  void _drawGuard(Canvas canvas, Offset c) {
+    final at = c + Offset(aim.x, aim.y) * 14 - const Offset(0, 4);
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(math.atan2(aim.y, aim.x));
+    _paint.color = const Color(0xFF1A1410);
+    canvas.drawRect(const Rect.fromLTWH(-4, -13, 8, 26), _paint);
+    _paint.color = const Color(0xFF8A9098);
+    canvas.drawRect(const Rect.fromLTWH(-2, -11, 5, 22), _paint);
+    _paint.color = const Color(0xFFC8D0D8);
+    canvas.drawRect(const Rect.fromLTWH(-2, -11, 2, 22), _paint);
+    canvas.restore();
+  }
+
+  Sprite? _madeSprite;
+
   void _drawWeapon(Canvas canvas, Offset c) {
-    if (_dodge > 0) return;
-    final sprite = GameArt.still(style.weapon);
+    if (_dodge > 0 || (isMounted && game.fists)) return;
+    final made = GenArt.image('weapons/${style.id}');
+    final sprite = made != null
+        ? (_madeSprite ??= Sprite(made))
+        : GameArt.still(style.weapon);
     if (sprite == null) return;
     final side = _facingLeft ? -1.0 : 1.0;
     final aimAngle = math.atan2(aim.y, aim.x);

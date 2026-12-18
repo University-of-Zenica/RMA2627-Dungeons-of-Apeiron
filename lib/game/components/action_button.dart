@@ -5,27 +5,39 @@ import 'package:flame/events.dart';
 import 'package:flame/input.dart';
 import 'package:flutter/painting.dart';
 
+import '../../ui/gen_art.dart';
+import '../../ui/icons.dart';
 import '../art/game_art.dart';
+import 'hud_art.dart';
 
-/// Round touch button with a weapon icon or symbol and a cooldown sweep.
+/// Round touch button: a metal-ringed glass orb with a weapon sprite or a
+/// painted icon, and a cooldown sweep.
 class ActionButton extends HudMarginComponent with TapCallbacks, HasVisibility {
   ActionButton({
-    required this.label,
+    required this.art,
     required this.radius,
     required this.color,
     required this.onPressed,
     required EdgeInsets super.margin,
     this.onReleased,
     this.icon,
+    this.symbol,
     this.recolor,
     this.cooldown,
     this.enabled,
+    this.gen,
   }) : super(size: Vector2.all(radius * 2));
 
-  final String label;
+  /// Generated icon (`assets/images/gen/<gen>.png`) used instead, if added.
+  final String? gen;
+
+  final HudArt art;
   final double radius;
   final Color color;
+
+  /// Weapon sprite name, or a painted [symbol].
   final String? icon;
+  final UiIcon? symbol;
   final int? recolor;
   final void Function() onPressed;
   final void Function()? onReleased;
@@ -34,18 +46,6 @@ class ActionButton extends HudMarginComponent with TapCallbacks, HasVisibility {
   final double Function()? cooldown;
   final bool Function()? enabled;
   bool _down = false;
-
-  late final TextPainter _text = TextPainter(
-    text: TextSpan(
-      text: label,
-      style: TextStyle(
-        color: const Color(0xFFF2E6C9),
-        fontSize: radius * 0.32,
-        fontWeight: FontWeight.w800,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-  )..layout();
 
   static final _fill = Paint();
   static final _edge = Paint()..style = PaintingStyle.stroke;
@@ -71,41 +71,65 @@ class ActionButton extends HudMarginComponent with TapCallbacks, HasVisibility {
   void render(Canvas canvas) {
     final c = Offset(radius, radius);
     final usable = enabled?.call() ?? true;
-    final r = _down ? radius * 0.93 : radius;
-    _fill.color = color.withAlpha(usable ? (_down ? 230 : 170) : 80);
-    canvas.drawCircle(c, r, _fill);
-    _edge
-      ..color = const Color(0xFFB89B5E).withAlpha(usable ? 230 : 90)
-      ..strokeWidth = 2.5;
-    canvas.drawCircle(c, r, _edge);
+    final scale = _down ? .93 : 1.0;
+    art.draw(
+      canvas,
+      'orb:$radius:${color.toARGB32()}',
+      Size.square(radius * 2),
+      Offset.zero,
+      (cv, s) => HudArt.drawOrb(cv, s, art.skin, color),
+      scale: scale,
+      opacity: usable ? 1 : .55,
+    );
     final sprite = icon == null ? null : GameArt.still(icon!);
-    if (sprite != null) {
+    final made = gen == null ? null : GenArt.image(gen!);
+    if (made != null) {
+      final s = radius * 1.1 * scale;
+      canvas.drawImageRect(
+        made,
+        Rect.fromLTWH(0, 0, made.width.toDouble(), made.height.toDouble()),
+        Rect.fromCenter(center: c, width: s, height: s),
+        GameArt.pixelPaint,
+      );
+    } else if (sprite != null) {
       GameArt.drawWeapon(
         canvas,
         sprite,
-        c - Offset(0, radius * 0.12),
+        c,
         math.pi / 4,
         centred: true,
-        scale: radius * 1.15 / sprite.srcSize.y,
+        scale: radius * 1.05 * scale / sprite.srcSize.y,
         recolor: recolor,
       );
+    } else if (symbol != null) {
+      art.icon(
+        canvas,
+        symbol!,
+        c,
+        radius * .95 * scale,
+        opacity: usable ? 1 : .5,
+      );
     }
-    _text.paint(
-      canvas,
-      Offset(
-        radius - _text.width / 2,
-        sprite == null ? radius - _text.height / 2 : radius * 1.42,
-      ),
-    );
     final left = cooldown?.call() ?? 0;
+    final r = radius * .7 * scale;
     if (left > 0) {
-      _fill.color = const Color(0x99000000);
+      _fill.color = const Color(0xA0000000);
       canvas.drawArc(
         Rect.fromCircle(center: c, radius: r),
         -math.pi / 2,
         -math.pi * 2 * left,
         true,
         _fill,
+      );
+      _edge
+        ..color = art.skin.trimLight.withValues(alpha: .9)
+        ..strokeWidth = 2.5;
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: radius * .86 * scale),
+        -math.pi / 2,
+        math.pi * 2 * (1 - left),
+        false,
+        _edge,
       );
     }
   }

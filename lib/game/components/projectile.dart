@@ -6,6 +6,7 @@ import 'package:flame/components.dart';
 import '../apeiron_game.dart';
 import '../art/game_art.dart';
 import '../art/sfx.dart';
+import '../../ui/gen_art.dart';
 import '../combat/attack_style.dart';
 import '../combat/enemy_types.dart';
 import '../world/test_room.dart';
@@ -133,7 +134,35 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
     this.heal = 0,
     this.trait = WeaponTrait.none,
     this.life = 1.1,
-  }) : super(position: start, priority: 60001);
+    this.homing = 0,
+    this.returnTo,
+    this.onHit,
+    this.onEnd,
+    this.zapEvery = 0,
+    this.onZap,
+    this.ghost = false,
+  }) : _flight = life,
+       super(position: start, priority: 60001);
+
+  /// Turn rate (radians per second) towards the nearest enemy.
+  final double homing;
+
+  /// Boomerang: turns back halfway and is caught by this hero.
+  final PositionComponent? returnTo;
+
+  /// Extra effect on every enemy hit, and where the shot ends.
+  final void Function(Enemy e)? onHit;
+  final void Function(Vector2 at)? onEnd;
+
+  /// Calls [onZap] every [zapEvery] seconds while flying (Ball Lightning).
+  final double zapEvery;
+  final void Function(Vector2 at)? onZap;
+
+  /// A partner's shot, shown only: it deals no damage here.
+  final bool ghost;
+  final double _flight;
+  bool _back = false;
+  double _zap = 0;
 
   final Vector2 velocity;
   final int damage;
@@ -151,10 +180,22 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
   double _puff = 0;
   final _struck = <Enemy>{};
 
-  double get _size => kind == HeroShotKind.fireball ? 10 : (heavy ? 7 : 5);
+  double get _size => switch (kind) {
+    HeroShotKind.fireball || HeroShotKind.orb => 10,
+    HeroShotKind.axe => 12,
+    HeroShotKind.phoenix => 9,
+    HeroShotKind.wisp => 4,
+    _ => heavy ? 7 : 5,
+  };
 
   (int, int) get _colors => switch ((trait, kind)) {
-    (_, HeroShotKind.fireball) => (0xFFF06020, 0xFFFFE080),
+    (_, HeroShotKind.fireball || HeroShotKind.phoenix) => (
+      0xFFF06020,
+      0xFFFFE080,
+    ),
+    (_, HeroShotKind.orb) => (0xFF80A0FF, 0xFFF0F4FF),
+    (_, HeroShotKind.wisp) => (0xFF60E0C0, 0xFFE0FFF4),
+    (_, HeroShotKind.axe) => (0xFFB0B0B8, 0xFFFFFFFF),
     (WeaponTrait.burn, _) => (0xFFE87830, 0xFFFFE0A0),
     (WeaponTrait.chill, _) => (0xFF70B8F0, 0xFFE8F8FF),
     (WeaponTrait.chain, _) => (0xFFD8D070, 0xFFFFFFE0),
@@ -170,7 +211,15 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
     life -= dt;
     _t += dt;
     _puff += dt;
+    _steer(dt);
     position.addScaled(velocity, dt);
+    if (zapEvery > 0) {
+      _zap += dt;
+      if (_zap >= zapEvery) {
+        _zap = 0;
+        onZap?.call(position);
+      }
+    }
     if (_puff > 0.025 &&
         (kind != HeroShotKind.arrow || heavy || trait != WeaponTrait.none)) {
       _puff = 0;
@@ -194,18 +243,66 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
       if (blast > 0) return _explode();
       _hit(e);
       if (pierce-- <= 0) {
+        onEnd?.call(position.clone());
         removeFromParent();
         return;
       }
     }
-    if (life <= 0 || game.room.stopsShot(Offset(position.x, position.y), 3)) {
+    final wall =
+        returnTo == null &&
+        game.room.stopsShot(Offset(position.x, position.y), 3);
+    if (life <= 0 || wall) {
       if (blast > 0) return _explode();
       game.fx.burst(position, _colors.$1, count: 5, speed: 70);
+      onEnd?.call(position.clone());
       removeFromParent();
     }
   }
 
+  /// Homing and boomerang flight.
+  void _steer(double dt) {
+    final home = returnTo;
+    if (home != null) {
+      if (!_back && life < _flight / 2) {
+        _back = true;
+        _struck.clear();
+      }
+      if (_back) {
+        final to = home.position - position;
+        if (to.length < 14) {
+          life = 0;
+          return;
+        }
+        velocity.setFrom(to.normalized() * velocity.length);
+        life = math.max(life, .1);
+      }
+      return;
+    }
+    if (homing <= 0) return;
+    Enemy? best;
+    var bestD = 260.0 * 260;
+    for (final e in game.enemies) {
+      final d = e.position.distanceToSquared(position);
+      if (!e.isDead && d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    if (best == null) return;
+    final want = math.atan2(best.y - y, best.x - x);
+    final now = math.atan2(velocity.y, velocity.x);
+    var turn = (want - now + math.pi) % (math.pi * 2) - math.pi;
+    turn = turn.clamp(-homing * dt, homing * dt);
+    final speed = velocity.length;
+    velocity.setValues(
+      math.cos(now + turn) * speed,
+      math.sin(now + turn) * speed,
+    );
+  }
+
   void _hit(Enemy e, {Vector2? from}) {
+    if (ghost) return;
+    onHit?.call(e);
     game.strike(
       e,
       damage,
@@ -219,13 +316,14 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
 
   void _explode() {
     removeFromParent();
+    onEnd?.call(position.clone());
     final (hot, cool) = switch (kind) {
-      HeroShotKind.fireball => (0xFFFFB040, 0xFFE04818),
+      HeroShotKind.fireball || HeroShotKind.phoenix => (0xFFFFB040, 0xFFE04818),
       HeroShotKind.holy => (0xFFFFF0B0, 0xFFE0B840),
       _ => (0xFFC0D0FF, 0xFF5A7AF0),
     };
     game.fx.explosion(position, blast, hot, cool);
-    if (kind == HeroShotKind.fireball) {
+    if (kind == HeroShotKind.fireball || kind == HeroShotKind.phoenix) {
       Sfx.play('boom');
       game.shake(6);
     }
@@ -239,7 +337,28 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
   @override
   void render(Canvas canvas) {
     final angle = math.atan2(velocity.y, velocity.x);
-    final arrow = kind == HeroShotKind.arrow
+    final gen = GenArt.image('skills/shot_${kind.name}');
+    if (gen != null) {
+      canvas.save();
+      canvas.rotate(kind == HeroShotKind.axe ? _t * 18 : angle);
+      final w = _size * 3.2, h = w * gen.height / gen.width;
+      canvas.drawImageRect(
+        gen,
+        Rect.fromLTWH(0, 0, gen.width.toDouble(), gen.height.toDouble()),
+        Rect.fromCenter(center: Offset.zero, width: w, height: h),
+        GameArt.pixelPaint,
+      );
+      canvas.restore();
+      return;
+    }
+    if (kind == HeroShotKind.axe) {
+      final axe = GameArt.still('weapon_waraxe');
+      if (axe != null) {
+        GameArt.drawWeapon(canvas, axe, Offset.zero, _t * 18, centred: true);
+        return;
+      }
+    }
+    final arrow = kind == HeroShotKind.arrow || kind == HeroShotKind.phoenix
         ? GameArt.still('weapon_arrow')
         : null;
     if (arrow != null) {
@@ -249,7 +368,8 @@ class HeroShot extends PositionComponent with HasGameReference<ApeironGame> {
         Offset.zero,
         angle + math.pi / 2,
         centred: true,
-        scale: heavy ? 1.8 : 1.3,
+        scale: kind == HeroShotKind.phoenix ? 2.6 : (heavy ? 1.8 : 1.3),
+        recolor: kind == HeroShotKind.phoenix ? 0xC0F07020 : null,
       );
       return;
     }

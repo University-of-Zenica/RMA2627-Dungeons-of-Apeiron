@@ -22,18 +22,20 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     required this.type,
     required Vector2 start,
     double difficulty = 1,
+    double partyScale = 1,
     this.mirror = false,
     this.elite = EliteKind.none,
     int? netId,
   }) : netId = netId ?? _nextId++,
        maxHp = CombatMath.scale(
          type.hp,
-         difficulty * (elite == EliteKind.none ? 1 : 2.2),
+         difficulty * (elite == EliteKind.none ? 1 : 2.2) * partyScale,
        ),
        damage = CombatMath.scale(
          type.damage,
          CombatMath.damageDifficulty(difficulty) *
-             (elite == EliteKind.none ? 1 : 1.2),
+             (elite == EliteKind.none ? 1 : 1.2) *
+             partyScale,
        ),
        super(
          position: start,
@@ -116,6 +118,51 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
 
   double _chill = 0;
 
+  // Skill statuses (seconds left). Bosses shrug most of them off sooner.
+  double _root = 0, _blind = 0, _confuse = 0, _mark = 0, _taunt = 0;
+  Damageable? _taunter;
+
+  double _prison = 0;
+
+  /// Frozen by Glacial Prison: the next hero hit shatters the ice.
+  bool get imprisoned => _prison > 0;
+
+  void imprison(double seconds) {
+    _prison = seconds;
+    freeze(seconds);
+  }
+
+  /// The ice breaks (the caller deals the shatter damage).
+  void shatter() => _prison = 0;
+
+  double _resist(double s) => isBoss ? s * .4 : s;
+
+  bool get isRooted => _root > 0;
+  bool get isBlind => _blind > 0;
+  bool get isConfused => _confuse > 0;
+  bool get isMarked => _mark > 0;
+
+  /// Held in place; can still attack.
+  void root(double seconds) => _root = math.max(_root, _resist(seconds));
+
+  /// Its attacks miss.
+  void blind(double seconds) => _blind = math.max(_blind, _resist(seconds));
+
+  /// Fights the nearest other monster instead.
+  void confuse(double seconds) {
+    if (isBoss) return;
+    _confuse = math.max(_confuse, seconds);
+  }
+
+  /// Takes 35% more damage.
+  void mark(double seconds) => _mark = math.max(_mark, seconds);
+
+  /// Goes after [hero] only.
+  void taunt(Damageable hero, double seconds) {
+    _taunter = hero;
+    _taunt = math.max(_taunt, seconds);
+  }
+
   /// Slowed by cold for [seconds].
   void chill(double seconds) => _chill = math.max(_chill, seconds);
 
@@ -135,7 +182,8 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   int hurt(int amount, {Vector2? from, double knock = 0, bool heavy = false}) {
     if (isDead) return 0;
     final steady = isBoss || type.steady || elite == EliteKind.stalwart;
-    var factor = elite == EliteKind.stalwart ? 0.7 : 1.0;
+    var factor =
+        (elite == EliteKind.stalwart ? 0.7 : 1.0) * (isMarked ? 1.35 : 1);
     if (!heavy && from != null && blocks(from)) {
       factor *= 1 - type.guard;
       game.fx.text(position, 'Blocked', 0xFFB8C8E0, size: 9);
@@ -206,6 +254,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
 
   @protected
   void shoot(double angle, double speed, ShotKind kind, {double power = 1}) {
+    if (isBlind || target is _Rival) return;
     final dir = Vector2(math.cos(angle), math.sin(angle));
     game.world.add(
       Projectile(
@@ -223,7 +272,12 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   @protected
   bool hitAhead(double reach, double halfArc) {
     var any = false;
-    for (final h in game.heroes) {
+    if (isBlind) {
+      game.fx.text(position, 'Miss', 0xFFB0B0C0, size: 9);
+      return true;
+    }
+    final t = target;
+    for (final h in t is _Rival ? [t] : game.heroes) {
       if (h.isDead) continue;
       final d = h.position - position;
       if (d.length > reach + Player.radius) continue;
@@ -254,6 +308,12 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     stateTime += dt;
     _hitFlash = math.max(0, _hitFlash - dt);
     _chill = math.max(0, _chill - dt);
+    _root = math.max(0, _root - dt);
+    _blind = math.max(0, _blind - dt);
+    _confuse = math.max(0, _confuse - dt);
+    _mark = math.max(0, _mark - dt);
+    _taunt = math.max(0, _taunt - dt);
+    _prison = math.max(0, _prison - dt);
     final dx = position.x - _lastPos.x;
     _moving = (position - _lastPos).length2 > 0.01;
     if (dx.abs() > 0.1 && _knock.length2 < 100) _flip = dx < 0;
@@ -277,7 +337,11 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     if (game.calm && !isBoss && (_t + _wobble) % 0.9 < dt) {
       game.fx.text(position, 'z', 0xFFB0B8D0, size: 10);
     }
-    target = game.nearestHero(position);
+    target = _taunt > 0 && !(_taunter?.isDead ?? true)
+        ? _taunter
+        : _confuse > 0
+        ? (_rival() ?? game.nearestHero(position))
+        : game.nearestHero(position);
     if (target == null || !game.roomActive || game.calm) return;
     cooldown = math.max(0, cooldown - dt);
     if (state == EnemyState.stun) {
@@ -287,7 +351,28 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
       }
       return;
     }
-    think(dt);
+    if (_root > 0) {
+      final held = position.clone();
+      think(dt);
+      position.setFrom(held);
+    } else {
+      think(dt);
+    }
+  }
+
+  /// Confused: the nearest other monster, as something to attack.
+  Damageable? _rival() {
+    Enemy? best;
+    var bestD = double.infinity;
+    for (final e in game.enemies) {
+      if (e == this || e.isDead) continue;
+      final d = e.position.distanceToSquared(position);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best == null ? null : _Rival(best);
   }
 
   /// Chooses and runs the current move.
@@ -689,6 +774,7 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
   void render(Canvas canvas) {
     final c = Offset(radius, radius);
     _drawTelegraph(canvas, c);
+    _drawStatus(canvas, c);
     final frames = GameArt.ready
         ? GameArt.character(type.sprite, moving: _moving)
         : null;
@@ -830,4 +916,79 @@ class Enemy extends PositionComponent with HasGameReference<ApeironGame> {
     EnemyBehavior.dash => math.min(220, type.dashSpeed * type.dashTime + 5),
     _ => 0,
   };
+
+  static final _pen = Paint()..isAntiAlias = false;
+
+  /// Small pixel marks for skill statuses.
+  void _drawStatus(Canvas canvas, Offset c) {
+    final top = Offset(c.dx, c.dy - radius * (isBoss ? 2.6 : 1.9));
+    final feet = Offset(c.dx, c.dy + radius);
+    if (isRooted) {
+      _pen.color = const Color(0xFF5E8A3A);
+      for (var i = -2; i <= 2; i++) {
+        final h = 4.0 + ((i + _t * 3).floor() % 3);
+        canvas.drawRect(
+          Rect.fromLTWH(feet.dx + i * radius * .45 - 1, feet.dy - h, 2, h),
+          _pen,
+        );
+      }
+    }
+    if (imprisoned) {
+      _pen.color = const Color(0x8890D0FF);
+      canvas.drawRect(
+        Rect.fromCenter(center: c, width: radius * 2.4, height: radius * 2.8),
+        _pen,
+      );
+      _pen.color = const Color(0xCCE8F8FF);
+      canvas.drawRect(
+        Rect.fromLTWH(
+          c.dx - radius * 1.2,
+          c.dy - radius * 1.4,
+          3,
+          radius * 2.8,
+        ),
+        _pen,
+      );
+    }
+    void pip(Offset at, int color) {
+      _pen.color = Color(color);
+      canvas.drawRect(Rect.fromCenter(center: at, width: 4, height: 4), _pen);
+    }
+
+    if (isConfused) {
+      for (var i = 0; i < 3; i++) {
+        final a = _t * 5 + i * math.pi * 2 / 3;
+        pip(top + Offset(math.cos(a) * 9, math.sin(a) * 3), 0xFFFFE070);
+      }
+    }
+    if (isBlind) {
+      pip(top + const Offset(-4, 0), 0xFF303040);
+      pip(top + const Offset(4, 0), 0xFF303040);
+    }
+    if (isMarked) pip(top + const Offset(0, -6), 0xFFFFD050);
+    if (_taunt > 0) {
+      _pen.color = const Color(0xFFE04030);
+      canvas.drawRect(Rect.fromLTWH(top.dx - 1.5, top.dy - 10, 3, 6), _pen);
+      canvas.drawRect(Rect.fromLTWH(top.dx - 1.5, top.dy - 2, 3, 3), _pen);
+    }
+  }
+}
+
+/// A monster seen as a target by a confused monster.
+class _Rival implements Damageable {
+  _Rival(this.enemy);
+  final Enemy enemy;
+
+  @override
+  Vector2 get position => enemy.position;
+
+  @override
+  bool get isDead => enemy.isDead;
+
+  @override
+  bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
+    if (enemy.isDead) return false;
+    enemy.game.strikeFromMonster(enemy, raw);
+    return true;
+  }
 }

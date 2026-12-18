@@ -239,6 +239,7 @@ GearItem _weapon(
       shot: shot,
       trait: trait,
       recolor: recolor,
+      id: id,
     ),
   );
 }
@@ -252,8 +253,54 @@ const _h = CharacterClass.healer;
 const _red = 'weapon_red_magic_staff';
 const _green = 'weapon_green_magic_staff';
 
+/// Later weapons are different, not simply stronger: each class's weapons
+/// are brought to within a small step of its free weapon's damage per
+/// second (+4% per step up the list), so the choice is about the skill and
+/// the way it fights.
+List<GearItem> _sidegrades(List<GearItem> all) {
+  final first = <CharacterClass, double>{};
+  final index = <CharacterClass, int>{};
+  return [
+    for (final w in all)
+      () {
+        final owner = w.owner!, style = w.style!;
+        final step = index[owner] = (index[owner] ?? -1) + 1;
+        final base = first[owner] ??= _worth(style);
+        final f = base * (1 + .04 * step) / _worth(style);
+        return GearItem(
+          w.id,
+          w.name,
+          w.slot,
+          owner: owner,
+          price: w.price,
+          reachRoom: w.reachRoom,
+          stats: w.stats,
+          note: w.note,
+          color: w.color,
+          style: style.scaled(f),
+        );
+      }(),
+  ];
+}
+
+/// Rough damage per second of a style: splash, piercing and side-by-side
+/// shots count as part of the damage.
+double _worth(AttackStyle s) {
+  var dmg = 0.0, time = 0.0;
+  for (final c in s.combo) {
+    dmg +=
+        c.power *
+        c.shots *
+        (c.blast > 0 ? 1.4 : 1) *
+        (1 + .15 * c.pierce) *
+        (c.halfArc > 2 ? 1.3 : 1);
+    time += c.cooldown;
+  }
+  return dmg / time;
+}
+
 /// The first weapon of every class is free and always owned.
-final kWeapons = <GearItem>[
+final kWeapons = _sidegrades(<GearItem>[
   // Warrior: swords and axes.
   _weapon(_w, 'w_knight', 'Knight Sword', 0, 0, 'weapon_knight_sword', [
     _hit(1.1, .34),
@@ -273,7 +320,7 @@ final kWeapons = <GearItem>[
   _weapon(
     _w,
     'w_saw',
-    'Saw-Toothed Blade',
+    'Grinmaw',
     120,
     20,
     'weapon_saw_sword',
@@ -328,11 +375,11 @@ final kWeapons = <GearItem>[
   ),
 
   // Tank: hammers and maces.
-  _weapon(_t, 't_hammer', 'Great Hammer', 0, 0, 'weapon_big_hammer', [
+  _weapon(_t, 't_hammer', 'Warden\'s Maul', 0, 0, 'weapon_big_hammer', [
     _hit(1.35, .5, reach: 60, arc: 1.2, knock: 220, lunge: 90),
     _end(2.1, .8, reach: 72, arc: 3.2, knock: 380, lunge: 60),
   ], 'The finisher slams the ground all around.'),
-  _weapon(_t, 't_mace', 'Gaoler\'s Mace', 20, 0, 'weapon_mace', [
+  _weapon(_t, 't_mace', 'Bellhammer', 20, 0, 'weapon_mace', [
     _hit(1.15, .34, reach: 54),
     _hit(1.15, .34, reach: 54),
     _end(2.2, .62, reach: 62, arc: 2),
@@ -340,7 +387,7 @@ final kWeapons = <GearItem>[
   _weapon(
     _t,
     't_cudgel',
-    'Spiked Cudgel',
+    'Gravedigger',
     60,
     0,
     'weapon_baton_with_spikes',
@@ -351,7 +398,7 @@ final kWeapons = <GearItem>[
     'Tears open wounds that keep bleeding.',
     trait: WeaponTrait.burn,
   ),
-  _weapon(_t, 't_maul', 'Smith\'s Maul', 120, 20, 'weapon_hammer', [
+  _weapon(_t, 't_maul', 'Anvil of the Deep', 120, 20, 'weapon_hammer', [
     _hit(1.9, .46, reach: 60, arc: 1.2, knock: 420),
     _hit(1.9, .46, reach: 60, arc: 1.2, knock: 420),
     _end(3.4, .78, reach: 74, arc: 3.2, knock: 620),
@@ -490,7 +537,7 @@ final kWeapons = <GearItem>[
   ),
 
   // Mage: wands and staves.
-  _weapon(_m, 'm_staff', 'Red Crystal Staff', 0, 0, _red, [
+  _weapon(_m, 'm_staff', 'Apprentice\'s Staff', 0, 0, _red, [
     _shot(1, .42),
     _shot(1, .42),
     _shot(1.8, .62, knock: 220, blast: 44, heavy: true),
@@ -600,7 +647,7 @@ final kWeapons = <GearItem>[
   _weapon(
     _h,
     'h_crook',
-    'Pilgrim\'s Crook',
+    'Reliquary Censer',
     20,
     0,
     _green,
@@ -692,7 +739,7 @@ final kWeapons = <GearItem>[
     trait: WeaponTrait.chain,
     recolor: 0xC0F8E8A8,
   ),
-];
+]);
 
 // ---- armor ----
 

@@ -1,5 +1,6 @@
 /// What a hero's ranged attack fires.
-enum HeroShotKind { arrow, arcane, holy, fireball }
+/// Shots of the hero: weapon shots, and those only skills fire.
+enum HeroShotKind { arrow, arcane, holy, fireball, axe, wisp, orb, phoenix }
 
 /// What a weapon does on top of its damage.
 enum WeaponTrait {
@@ -53,6 +54,20 @@ class ComboStep {
 
   /// Finishers stagger enemies and interrupt their attacks.
   final bool heavy;
+
+  ComboStep scaled(double f) => ComboStep(
+    power: power * f,
+    cooldown: cooldown,
+    reach: reach,
+    halfArc: halfArc,
+    knock: knock,
+    lunge: lunge,
+    blast: blast,
+    pierce: pierce,
+    shots: shots,
+    heal: heal,
+    heavy: heavy,
+  );
 }
 
 /// A weapon's basic attack: a short combo ending in a heavy finisher.
@@ -64,7 +79,11 @@ class AttackStyle {
     this.shot,
     this.trait = WeaponTrait.none,
     this.recolor,
+    this.id = '',
   });
+
+  /// Weapon id: a generated sprite `weapons/<id>` replaces [weapon].
+  final String id;
 
   /// Sprite name of the weapon in the hero's hand.
   final String weapon;
@@ -82,6 +101,17 @@ class AttackStyle {
   double get dps =>
       combo.fold(0.0, (a, s) => a + s.power * s.shots) /
       combo.fold(0.0, (a, s) => a + s.cooldown);
+
+  /// The same weapon hitting [f] times as hard.
+  AttackStyle scaled(double f) => AttackStyle(
+    weapon: weapon,
+    combo: [for (final s in combo) s.scaled(f)],
+    aimRange: aimRange,
+    shot: shot,
+    trait: trait,
+    recolor: recolor,
+    id: id,
+  );
 
   double get attacksPerSecond =>
       combo.length / combo.fold(0.0, (a, s) => a + s.cooldown);

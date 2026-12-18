@@ -113,3 +113,13 @@ front of the first obstacle.
   rooms may need to drop a little; the balance bot can check this.
 - In co-op, partners already see each other's class moves. The new effects (burst, afterimage, shared
   heal) need to be sent the same way.
+
+## As built (2026-12-18)
+- Code: `RootBonus` and `MoveTuning` in `lib/game/combat/upgrades.dart`. A Special root at level 5
+  plays exactly like the class moves before roots existed (tested).
+- Tumble starts at 1.25 s cooldown (1.0 s after Light Feet), not 1.5 s.
+- Basic Bulwark halves damage; Deflect (Special 5) is needed for it to throw shots back. The tank's
+  Shield Wall still reflects shots.
+- Second Wind leaves you at 1 HP once per room, after gear second chances and phoenix feathers.
+- Wellspring refills a third of MP when a room with monsters is cleared.
+- Afterimage is a 1 s illusion with a fifth of your health; Shared Light heals partners within 70 px.

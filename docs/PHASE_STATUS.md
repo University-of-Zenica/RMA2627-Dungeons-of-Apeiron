@@ -126,12 +126,14 @@ Left: phone playtest of all of the above.
 - Weapons are sidegrades: each is within +4% per step of its class's free weapon in damage per second. Some weapons were renamed to fit their skills (Grinmaw, Bellhammer, Gravedigger, Anvil of the Deep, Reliquary Censer, Apprentice's Staff, Warden's Maul).
 Left: phone playtest and balance of the new skills; monster status marks are only drawn on the host in co-op.
 
-## Skill tree overhaul (design done 2026-12-18, not built yet)
+## Skill tree overhaul (design and build 2026-12-18)
 - Design: `docs/WEAPON_TREES.md` (the screen, shared rules, 35 weapon trees: every weapon starts basic and its features are unlocked) and `docs/ROOTS.md` (HP / Defence / Mana / Special roots; class moves start basic too). Paid with Aperon, permanent, locked while a run is paused; all heroes start over when it ships.
-- Next, one branch and PR each: 1. skill tree screen (`features/skills`) and saving unlocks on the hero, 2. weapon nodes changing gameplay (`gear.dart`, `skills.dart`, `skill_caster.dart`, `apeiron_game.dart`), 3. roots and class moves.
+- Built on `feat/skill-tree-design`: the screen (pick a hero, swipe between weapon trees, swipe up for the roots, tap a node then "Are you sure?"), unlocks saved on the hero (`PlayerCharacter.upgrades`, key `trees` in the existing hero document, no new Firestore path), every weapon starting basic, roots and class moves. Heroes saved before this start over (level, Aperon, gear, paused run). Differences from the design are listed at the end of both docs.
+- Touched hot files: `apeiron_game.dart`, `game_screen.dart` (one line). Tests: `test/game/combat/upgrades_test.dart`, skill tree added to `app_flow_test.dart`.
+Left: phone playtest and balance (new heroes are weaker early on).
 
 ## Who is working on what
 | Who | What | Branch |
 |---|---|---|
-| Toni | Skill tree overhaul (design done, building next) | `feat/skill-tree-design` |
+| Toni | Skill tree overhaul (built, in playtest) | `feat/skill-tree-design` |
 | Mario | Music | his own branch |

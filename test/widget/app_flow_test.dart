@@ -67,6 +67,30 @@ void main() {
     await back();
     await visit('Co-op', ['Host a room']);
     await back();
+    // Skill tree: pick the hero, see the tree, swipe to a locked tree,
+    // snap down to the roots.
+    await visit('Skill tree', ['Whose tree?', 'Aldric']);
+    await tester.tap(find.text('Aldric').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Volatile Finisher'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'tree');
+    // The label sits under its node.
+    await tester.tapAt(
+      tester.getCenter(find.text('Volatile Finisher')) - const Offset(0, 20),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Unlock'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next tree'));
+    await tester.pumpAndSettle();
+    expect(find.text('LOCKED'), findsOneWidget);
+    await tester.fling(find.text('Tap to see how'), const Offset(0, -400), 800);
+    await tester.pumpAndSettle();
+    expect(find.text('Mana'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'roots');
+    await back();
+    await back();
     await visit('Armory', ['EQUIPPED', 'Attack']);
     for (final tab in ['Armor', 'Trinkets']) {
       await tester.tap(find.text(tab).last);

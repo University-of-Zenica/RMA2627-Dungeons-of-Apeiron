@@ -390,3 +390,17 @@ crown, plays like the weapon does in the game today. The crown adds one small ex
 - **Skill I, Trinity:** three saint-lights.
 - **Skill II, Hymn:** the lights last 8 s and heal heroes they pass.
 - **Crown, Benediction:** the lights also remove poison and slow.
+
+## As built (2026-12-18)
+Code: `lib/game/combat/upgrades.dart` (tree data, what each locked node takes away), gates in
+`lib/game/skill_caster.dart`, perks in `apeiron_game.dart`, screen in `lib/features/skills/`.
+Where the build differs from the design above:
+- Locked attack nodes strip the combo back (no finisher, no pierce, smaller arc, shorter reach and so
+  on), so a bought tree plays exactly like the weapon did before trees existed.
+- The +4% per step between weapons is gone: every weapon is tuned to its class's free weapon.
+- Simplified crowns: Anvil stuns where it lands (no wall slam); Butcher's Sated and Twin-Moon's Eclipse
+  halve damage taken; Yew's Headhunter marks instead of a sure critical; Emberwing's Rebirth doubles the
+  fire on the floor; Stormcaller's eye strikes two enemies; Gravedigger's Grave Dirt sets buried enemies
+  burning; wisps' Skill II makes them last longer.
+- Toll always stops enemies for 0.5 s; taunt comes with Skill I.
+- Co-op partners see each other's skills fully upgraded (their trees are not sent).

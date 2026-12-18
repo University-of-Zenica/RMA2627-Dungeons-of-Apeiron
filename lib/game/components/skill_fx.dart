@@ -323,10 +323,14 @@ class SaintLights extends PositionComponent with HasGameReference<ApeironGame> {
     required this.life,
     required this.onShoot,
     required this.onPulse,
+    this.count = 3,
   }) : super(priority: 60002);
 
   final PositionComponent anchor0;
   double life;
+
+  /// How many lights circle the hero.
+  final int count;
 
   /// Called with each light's position when it fires.
   final void Function(Vector2 from) onShoot;
@@ -336,7 +340,7 @@ class SaintLights extends PositionComponent with HasGameReference<ApeironGame> {
   double _t = 0, _shot = .4, _pulse = 0;
 
   Vector2 _light(int i) {
-    final a = _t * 2.4 + i * math.pi * 2 / 3;
+    final a = _t * 2.4 + i * math.pi * 2 / count;
     return anchor0.position + Vector2(math.cos(a) * 34, math.sin(a) * 26 - 8);
   }
 
@@ -348,8 +352,8 @@ class SaintLights extends PositionComponent with HasGameReference<ApeironGame> {
     _shot -= dt;
     _pulse += dt;
     if (_shot <= 0) {
-      _shot = .3;
-      onShoot(_light((_t * 10).floor() % 3));
+      _shot = .9 / count;
+      onShoot(_light((_t * 10).floor() % count));
     }
     if (_pulse >= 1) {
       _pulse = 0;
@@ -363,7 +367,7 @@ class SaintLights extends PositionComponent with HasGameReference<ApeironGame> {
   @override
   void render(Canvas canvas) {
     final gen = GenArt.image('skills/saint_light');
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < count; i++) {
       final p = _light(i);
       final at = Offset(p.x, p.y);
       if (gen != null) {

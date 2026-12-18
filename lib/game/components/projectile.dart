@@ -102,7 +102,7 @@ class Projectile extends PositionComponent with HasGameReference<ApeironGame> {
           position.distanceTo(hero.position) > radius + Player.radius) {
         continue;
       }
-      if (hero is Player && hero.shielded) {
+      if (hero is Player && hero.reflectsShots) {
         reflected = true;
         velocity.scale(-1.6);
         _life = 2;

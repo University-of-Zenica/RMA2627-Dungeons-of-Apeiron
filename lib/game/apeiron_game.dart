@@ -16,6 +16,7 @@ import 'combat/enemy_types.dart';
 import 'combat/gear.dart';
 import 'combat/progression.dart';
 import 'combat/run_save.dart';
+import 'combat/upgrades.dart';
 import 'combat/utility_items.dart';
 import 'components/action_button.dart';
 import 'components/boss.dart';
@@ -29,6 +30,7 @@ import 'components/item_belt.dart';
 import 'components/pickup.dart';
 import 'components/player.dart';
 import 'components/side_stairs.dart';
+import 'components/skill_fx.dart';
 import 'components/projectile.dart';
 import 'coop/coop_link.dart';
 import 'coop/coop_transport.dart';
@@ -72,6 +74,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     this.hudLayout = const HudLayout(),
     this.onInspect,
     this.onAskSideRoom,
+    this.upgrades = HeroUpgrades.all,
   }) : _partyStart = partyStart ?? (coop == null ? 1 : 2),
        super(world: World());
 
@@ -149,11 +152,37 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   /// Ids of the worn gear; it cannot be changed during a run.
   final List<String> gear;
   late final loadout = Loadout.of(characterClass, gear);
-  GearStats get stats => loadout.stats;
+
+  /// Skill tree nodes and roots of the hero (everything, in tests).
+  final HeroUpgrades upgrades;
+
+  /// The weapon as its tree makes it.
+  late final arms = WeaponBuild(loadout.weapon, upgrades);
+
+  /// A node of the equipped weapon's tree is bought.
+  bool weaponHas(TreeSlot s) => arms.has(s);
+  bool perk(Perk p) => arms.perk(p);
+  int rootLevel(RootKind k) => upgrades.root(k);
+
+  GearStats get stats => _stats;
+  late final GearStats _stats =
+      arms.stats +
+      (loadout.armor?.stats ?? const GearStats()) +
+      (loadout.trinket?.stats ?? const GearStats()) +
+      GearStats(mpRegen: RootBonus.mpRegen(rootLevel(RootKind.mana)));
 
   /// The equipped weapon's skill and the class's own move.
   late final Skill skill = skillOf(loadout.weapon.id, characterClass);
   late final ClassMove classMove = ClassMove.of(characterClass);
+  late final move = MoveTuning(classMove, rootLevel(RootKind.special));
+
+  // Tree effects that wait for the next hit.
+  bool doubleNextHit = false, critNextHit = false;
+  bool pactHeals = true, prisonShatters = true, prisonFrost = false;
+  int pactRefund = 0;
+  Enemy? _tenderTarget;
+  int _tenderStacks = 0;
+  bool _secondWindUsed = false;
   late final skills = SkillCaster(this);
 
   /// Illusions enemies go after (Mirror Self).
@@ -409,16 +438,24 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     player = Player(
       room: room,
       joystick: joystick,
-      style: loadout.weapon.style!,
+      style: arms.style,
       stats: stats,
-      maxHp: maxHp + stats.hp,
-      maxMp: maxMp + stats.mp,
+      maxHp: ((maxHp + stats.hp) * (1 + RootBonus.hp(rootLevel(RootKind.hp))))
+          .round(),
+      maxMp:
+          ((maxMp + stats.mp) * (1 + RootBonus.maxMp(rootLevel(RootKind.mana))))
+              .round(),
       attackPower: attackPower,
-      defense: defense,
+      defense: (defense * (1 + RootBonus.defense(rootLevel(RootKind.defense))))
+          .round(),
       speed: speed * (1 + stats.speed),
       start: _tileCentre(blueprint.playerSpawn),
     );
     player.spriteBase = GameArt.heroSprites[characterClass.name];
+    player
+      ..steadfast = RootBonus.key(rootLevel(RootKind.defense))
+      ..guardReflects = move.reflects
+      ..frenzy = perk(Perk.frenzy);
     if (heroColor != null) player.bodyColor = heroColor!;
     player
       ..onDeath = (() {
@@ -844,7 +881,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
             velocity:
                 Vector2(math.cos(a), math.sin(a)) *
                 (shot == HeroShotKind.arrow ? 430.0 : 330.0),
-            damage: _roll(step.power),
+            damage: _roll(step.power * _nextHitBonus()),
             kind: shot,
             trait: player.style.trait,
             life: math.max(1.1, player.style.aimRange / 250),
@@ -875,6 +912,30 @@ class ApeironGame extends FlameGame with KeyboardEvents {
         flip: player.comboIndex.isEven,
       );
     }
+    final finisher =
+        player.style.combo.length > 1 &&
+        identical(step, player.style.combo.last);
+    final bonus = _nextHitBonus();
+    if (finisher && perk(Perk.aftershock)) {
+      final at = player.position.clone();
+      world.add(
+        SkillZone(
+          at: at,
+          radius: step.reach * .7,
+          life: .4,
+          look: ZoneLook.frost,
+          delay: 1,
+          onLand: (c) {
+            shake(3);
+            for (final o in _roster.toList()) {
+              if (o.position.distanceTo(c) <= step.reach * .7 + o.type.radius) {
+                strike(o, _roll(step.power * .5), from: c, knock: 160);
+              }
+            }
+          },
+        ),
+      );
+    }
     for (final e in _roster.toList()) {
       final d = e.position - player.position;
       final dist = d.length;
@@ -883,9 +944,21 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       if (dist > 20 && d.normalized().dot(aim) < math.cos(step.halfArc)) {
         continue;
       }
+      var power = step.power * (fists ? .5 : 1) * bonus;
+      if (perk(Perk.openWounds) && _burns.containsKey(e)) power *= 1.15;
+      if (perk(Perk.tenderize)) {
+        _tenderStacks = identical(e, _tenderTarget)
+            ? math.min(5, _tenderStacks + 1)
+            : 0;
+        _tenderTarget = e;
+        power *= 1 + .05 * _tenderStacks;
+      }
+      if (finisher && perk(Perk.daze)) {
+        applySkillStatus(e, SkillStatus.freeze, .5);
+      }
       strike(
         e,
-        _roll(step.power * (fists ? .5 : 1)),
+        _roll(power),
         from: player.position,
         knock: step.knock,
         heavy: step.heavy,
@@ -895,10 +968,23 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     }
   }
 
+  /// Caught Edge: the next attack deals double.
+  double _nextHitBonus() {
+    if (!doubleNextHit) return 1;
+    doubleNextHit = false;
+    return 2;
+  }
+
   /// The class move (Tumble, Shoulder Charge, Bulwark, Blink, Wisp Form).
   void dodge() {
     if (inScene || !player.moveReady) return;
-    player.moveUsed(classMove.cooldown * (1 - stats.dodge));
+    // Roots and gear together shorten the move by at most 40%.
+    player.moveUsed(
+      math.max(
+        move.cooldown * (1 - stats.dodge),
+        MoveTuning(classMove, 0).cooldown * .6,
+      ),
+    );
     _calm = 0;
     final dir = player.keys.length2 > 0 || !player.moveDir.isZero()
         ? player.moveDir
@@ -908,7 +994,13 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     }
     final aimed = classMove == ClassMove.bulwark ? player.aim : dir;
     if (classMove == ClassMove.tumble) Sfx.play('dodge', volume: 0.5);
-    skills.move(classMove, who: player, dir: aimed, trait: player.style.trait);
+    skills.move(
+      classMove,
+      who: player,
+      dir: aimed,
+      trait: player.style.trait,
+      tuning: move,
+    );
     coop?.sendSkill(
       100 + classMove.index,
       player.position,
@@ -997,15 +1089,23 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       : (who is RemotePlayer ? GameArt.heroSprites[who.heroClass] : null);
 
   /// Whirlwind: three quick full-circle hits.
-  void startWhirlwind(double power) {
-    player.spin(0.75);
+  void startWhirlwind(
+    double power, {
+    int spins = 3,
+    double? reach,
+    bool heals = false,
+  }) {
+    player.spin(0.25 * spins);
     _spinPower = power;
-    _spinTicks = 3;
+    _spinReach = reach ?? Skill.whirlwind.range;
+    _spinHeals = heals;
+    _spinTicks = spins;
     _spinTimer = 0;
     _updateSpin(0);
   }
 
-  double _spinPower = 1;
+  double _spinPower = 1, _spinReach = 0;
+  bool _spinHeals = false;
 
   /// Riposte: the parried blow is answered.
   void onParry() {
@@ -1019,7 +1119,11 @@ class ApeironGame extends FlameGame with KeyboardEvents {
         size: 14,
       );
     Sfx.play('hit');
-    _slowMo = .5;
+    if (weaponHas(TreeSlot.skill2)) _slowMo = .5;
+    if (weaponHas(TreeSlot.crown)) {
+      player.readyMove();
+      critNextHit = true;
+    }
     if (e == null) return;
     fx.slash(
       player.position,
@@ -1041,8 +1145,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       speed: 90,
     );
     Sfx.play('door', volume: .4);
-    if (e == null) return;
+    if (e == null || !move.bashes) return;
     strike(e, _roll(.4), from: player.position, knock: 380, heavy: true);
+    applySkillStatus(e, SkillStatus.freeze, move.bashStun);
   }
 
   /// A confused monster struck another one (host).
@@ -1090,7 +1195,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
 
   /// Damage of one hero hit; at least 10% are criticals.
   int _roll(double power) {
-    final crit = _combatRng.chance(0.1 + stats.crit) ? 1.75 : 1.0;
+    final sure = critNextHit;
+    critNextHit = false;
+    final crit = sure || _combatRng.chance(0.1 + stats.crit) ? 1.75 : 1.0;
     final spread = 0.92 + _combatRng.nextDouble() * 0.16;
     return math.max(
       1,
@@ -1156,12 +1263,28 @@ class ApeironGame extends FlameGame with KeyboardEvents {
 
   /// Blood Pact heals from every hit; Glacial Prison shatters.
   void _skillHooks(Enemy e) {
-    if (clock < pactUntil) {
+    if (clock < pactUntil && pactHeals) {
       player.heal(math.max(1, (player.maxHp * .012).round()), quiet: true);
     }
-    if (e.imprisoned && !isGuest) {
+    if (e.imprisoned && !isGuest && prisonShatters) {
       e.shatter();
       final at = e.position.clone();
+      if (prisonFrost) {
+        world.add(
+          SkillZone(
+            at: at,
+            radius: 60,
+            life: 3,
+            look: ZoneLook.incense,
+            tick: .3,
+            onTick: (inside) {
+              for (final o in inside) {
+                o.chill(.6);
+              }
+            },
+          ),
+        );
+      }
       fx.explosion(at, 60, 0xFFE8F8FF, 0xFF70B8F0);
       Sfx.play('boom', volume: .6);
       for (final o in _roster.toList()) {
@@ -1192,7 +1315,8 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       case WeaponTrait.chill:
         e.chill(1.5);
       case WeaponTrait.leech:
-        player.heal((player.maxHp * 0.015).ceil());
+        final low = perk(Perk.desperation) && player.hp < player.maxHp / 2;
+        player.heal((player.maxHp * (low ? 0.03 : 0.015)).ceil());
       case WeaponTrait.chain:
         Enemy? next;
         var best = 120.0;
@@ -1215,8 +1339,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     if (_burnTimer < 0.5) return;
     _burnTimer = 0;
     for (final e in _burns.keys.toList()) {
-      final left = _burns[e]!;
-      if (e.isDead || left < 1) {
+      // A burning death can blow up (Spread) and end other burns.
+      final left = _burns[e];
+      if (left == null || e.isDead || left < 1) {
         _burns.remove(e);
         continue;
       }
@@ -1324,6 +1449,15 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       back = (player.maxHp * 0.3).round();
     } else if (bag.take('phoenix')) {
       back = (player.maxHp * 0.5).round();
+    } else if (!_secondWindUsed && RootBonus.key(rootLevel(RootKind.hp))) {
+      _secondWindUsed = true;
+      fx.text(
+        player.position - Vector2(0, 18),
+        'Second Wind',
+        0xFF8CE88C,
+        size: 14,
+      );
+      return 1;
     } else {
       return null;
     }
@@ -1434,7 +1568,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     if (_spinTimer > 0) return;
     _spinTimer = 0.24;
     _spinTicks--;
-    final range = Skill.whirlwind.range;
+    final range = _spinReach;
     for (var i = 0; i < 3; i++) {
       fx.slash(
         player.position,
@@ -1455,6 +1589,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
           knock: _spinTicks == 0 ? 300 : 40,
           heavy: _spinTicks == 0,
         );
+        if (_spinHeals) player.heal(2, quiet: true);
       }
     }
   }
@@ -1578,6 +1713,19 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       )
       ..ring(enemy.position, enemy.type.radius * 2.2, 0xFFFFFFFF, life: 0.2);
     final special = enemy.elite != EliteKind.none;
+    if (perk(Perk.spread) && _burns.containsKey(enemy)) {
+      final at = enemy.position.clone();
+      fx.explosion(at, 50, 0xFFFFD080, 0xFFE06010);
+      for (final o in _roster.toList()) {
+        if (o != enemy && o.position.distanceTo(at) <= 50 + o.type.radius) {
+          strike(o, _roll(.5), from: at, knock: 160, trait: WeaponTrait.burn);
+        }
+      }
+    }
+    if (pactRefund > 0 && clock < pactUntil) {
+      player.heal(pactRefund);
+      pactRefund = 0;
+    }
     _burns.remove(enemy);
     if (enemy.elite == EliteKind.volatile ||
         enemy.type.onDeath == DeathEffect.blast) {
@@ -2056,6 +2204,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     }
     fx.clear();
     _burns.clear();
+    _secondWindUsed = false;
+    _tenderTarget = null;
+    doubleNextHit = critNextHit = false;
     blueprint = bp;
     room = TestRoom.fromBlueprint(blueprint, tileSize: tileSize);
     player.room = room;
@@ -2085,6 +2236,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       Sfx.play('cleared', volume: 0.35);
     }
     phase = RoomPhase.unlocked;
+    if (RootBonus.key(rootLevel(RootKind.mana)) && blueprint.waves.isNotEmpty) {
+      player.restoreMp((player.maxMp / 3).round());
+    }
     if (!inSideRoom && !inShop) _payRoom(roomIndex);
     _placeFeatures();
     // A fallen superboss brings every fallen hero back.

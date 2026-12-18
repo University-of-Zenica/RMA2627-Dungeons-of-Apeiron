@@ -10,6 +10,7 @@ import '../../../game/art/sfx.dart';
 import '../../../game/combat/gear.dart';
 import '../../../game/combat/progression.dart';
 import '../../../game/combat/run_save.dart';
+import '../../../game/combat/upgrades.dart';
 import '../../../game/combat/utility_items.dart';
 import '../../../game/coop/coop_link.dart';
 import '../../../game/coop/coop_transport.dart';
@@ -90,6 +91,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       defense: c.defense,
       speed: c.speed * 0.75,
       gear: hero?.worn ?? const [],
+      upgrades: hero?.upgrades ?? const HeroUpgrades(),
       heroColor: tintById(hero?.tint ?? 'crimson').color,
       skin: ref.read(uiSkinProvider),
       hudLayout: ref.read(uiSettingsProvider).hud,

@@ -111,6 +111,26 @@ class TestRoom {
     return false;
   }
 
+  /// Phase Step: the free spot nearest to [from] + [delta] that a circle of
+  /// [r] fits in, inside the outer walls (so never behind a locked door).
+  /// Walks back towards [from]; null if nothing on the way is free.
+  Offset? phaseSpot(Offset from, Offset delta, double r) {
+    final len = delta.distance;
+    if (len < 1) return null;
+    final steps = (len / 4).ceil();
+    for (var i = steps; i > 0; i--) {
+      final p = from + delta * (i / steps);
+      if (p.dx < tileSize + r ||
+          p.dy < tileSize + r ||
+          p.dx > width - tileSize - r ||
+          p.dy > height - tileSize - r) {
+        continue;
+      }
+      if (!hitsWall(p, r)) return p;
+    }
+    return null;
+  }
+
   /// True if a circle of radius [r] can travel straight from [a] to [b].
   bool clearPath(Offset a, Offset b, double r, {bool shot = false}) {
     final d = b - a;

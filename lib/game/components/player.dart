@@ -144,8 +144,28 @@ class Player extends PositionComponent
 
   /// Dragged along [d] (total distance) by a boss.
   void pull(Vector2 d) {
+    if (steadfast) return;
     if (_dodge <= 0 && _shield <= 0) _impulse.setFrom(d * 10);
   }
+
+  // Skill tree effects, set by the game.
+  /// Defence root key: no drag, slows last half as long.
+  bool steadfast = false;
+
+  /// Bulwark throws shots back (Special root 5).
+  bool guardReflects = false;
+
+  /// Bulwark only halves damage (Special root 0).
+  bool guardHalves = false;
+
+  /// Each hit in an unbroken combo is 5% faster (Machete crown).
+  bool frenzy = false;
+
+  /// Shots left that are loosed 30% faster (Quickdraw).
+  int quickShots = 0;
+
+  /// Throws back enemy shots now.
+  bool get reflectsShots => _shield > 0 || (_guard > 0 && guardReflects);
 
   @override
   bool get isDead => hp <= 0;
@@ -179,6 +199,20 @@ class Player extends PositionComponent
   /// Untouchable for [seconds].
   void protect(double seconds) =>
       _invulnerable = math.max(_invulnerable, seconds);
+
+  /// The class move is ready again at once.
+  void readyMove() => _dodgeCooldown = 0;
+
+  /// Phase Step: to the free spot nearest [d] away, through anything inside
+  /// the room; walks as far as walls allow if there is none.
+  void phase(Vector2 d) {
+    final to = room.phaseSpot(Offset(x, y), Offset(d.x, d.y), radius);
+    if (to == null) {
+      shift(d);
+      return;
+    }
+    position.setValues(to.dx, to.dy);
+  }
 
   /// The ability button is ready again at once.
   void readySkill() => _abilityCooldown = 0;
@@ -224,9 +258,11 @@ class Player extends PositionComponent
       if (isMounted) game.onParry();
       return false;
     }
+    var halved = false;
     if (_shield > 0 || _guard > 0) {
       if (_guard > 0 && isMounted) game.onGuardBlock();
-      return false;
+      if (_shield > 0 || !guardHalves) return false;
+      halved = true;
     }
     if (isMounted && game.godMode) return false;
     var dmg = math.max(
@@ -240,6 +276,7 @@ class Player extends PositionComponent
       dmg -= soaked;
     }
     if (_tough > 0) dmg = math.max(1, dmg ~/ 2);
+    if (halved) dmg = math.max(1, dmg ~/ 2);
     _invulnerable = invulnerableTime;
     if (isMounted) {
       game.fx
@@ -253,7 +290,7 @@ class Player extends PositionComponent
     Sfx.play('hurt', volume: 0.5);
     if (_immune <= 0) {
       if (effect == HitEffect.poison) _poison = 3;
-      if (effect == HitEffect.slow) _slow = 1.6;
+      if (effect == HitEffect.slow) _slow = steadfast ? .8 : 1.6;
     }
     _hurt(dmg);
     if (isMounted && !isDead) game.onHeroHurt();
@@ -320,7 +357,12 @@ class Player extends PositionComponent
     if (_sinceAttack > _comboWindow) _combo = 0;
     final step = style.combo[_combo];
     _combo = (_combo + 1) % style.combo.length;
-    final quick = 1 + stats.attackSpeed + (haste > 1 ? 0.2 : 0);
+    var quick = 1 + stats.attackSpeed + (haste > 1 ? 0.2 : 0);
+    if (frenzy) quick += .05 * _combo;
+    if (quickShots > 0) {
+      quickShots--;
+      quick += .3;
+    }
     _cooldown = step.cooldown / quick;
     _sinceAttack = 0;
     _swing = _swingTime;

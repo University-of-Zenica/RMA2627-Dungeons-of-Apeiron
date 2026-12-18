@@ -542,6 +542,54 @@ void wind(Mix m, double from, double to, double vel, {double rate = .07}) {
   }
 }
 
+/// Band-passed noise burst (stone, dust, scrapes).
+void grit(
+  Mix m,
+  double at,
+  double len,
+  double centre,
+  double vel, {
+  double q = 1.5,
+  double decay = 40,
+  double rev = .2,
+}) {
+  final f = Svf(centre, q: q);
+  final s = (at * sr).round();
+  for (var i = 0; i < len * sr; i++) {
+    final t = i / sr;
+    f.low(m.noise());
+    m.put(s + i, f.band * vel * math.exp(-t * decay), rev);
+  }
+}
+
+/// A short low thump (body of a knock).
+void thump(Mix m, double at, double pitch, double vel, {double decay = 45}) {
+  final s = (at * sr).round();
+  var ph = 0.0;
+  for (var i = 0; i < .15 * sr; i++) {
+    final t = i / sr;
+    ph += pitch * (1 + .6 * math.exp(-t * 60)) / sr;
+    m.put(s + i, fsin(ph) * vel * math.exp(-t * decay), .1);
+  }
+}
+
+/// A stone slab grinding: noise swept through a resonant filter.
+void grind(Mix m, double at, double len, double vel) {
+  final f = Svf(200, q: 2.5);
+  final s = (at * sr).round();
+  for (var i = 0; i < len * sr; i++) {
+    final t = i / sr;
+    if (i % 32 == 0) {
+      f.set(140 + 260 * (t / len) + 60 * fsin(t * 13) + 40 * fsin(t * 29));
+    }
+    f.low(m.noise());
+    // Uneven, juddering movement.
+    final judder = .65 + .35 * fsin(t * 17 + .3 * fsin(t * 5));
+    final env = math.min(1.0, t / .08) * math.min(1.0, (len - t) / .15);
+    m.put(s + i, f.band * 3 * judder * env * vel, .35);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Harmony.
 

@@ -1,77 +1,81 @@
+import '../../../game/combat/skills.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/app_theme.dart';
 import '../../../game/combat/attack_style.dart';
 import '../../../game/combat/gear.dart';
+import '../../../ui/widgets.dart';
 import '../../character/domain/character_class.dart';
 import '../../character/presentation/pixel_art.dart';
 import '../../shop/data/shop_controller.dart';
 
 /// The hero with their three gear slots on the left, the Aperon shop for
 /// weapons, armor and trinkets on the right.
-class ArmoryScreen extends ConsumerWidget {
+class ArmoryScreen extends ConsumerStatefulWidget {
   const ArmoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hero = ref.watch(characterProvider);
-    if (hero == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Armory')),
-        body: const Center(child: Text('Create a hero first.')),
-      );
-    }
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 44,
-          title: Text('Armory  -  ${hero.aperon} Aperon'),
-        ),
-        body: SafeArea(
-          child: Row(
-            children: [
-              SizedBox(width: 250, child: _HeroPanel(hero)),
-              const VerticalDivider(width: 1, color: AppColors.stoneLight),
-              Expanded(
-                child: Column(
-                  children: [
-                    const TabBar(
-                      tabs: [
-                        Tab(height: 38, text: 'Weapons'),
-                        Tab(height: 38, text: 'Armor'),
-                        Tab(height: 38, text: 'Trinkets'),
-                      ],
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          for (final slot in GearSlot.values)
-                            _Stock(hero: hero, slot: slot),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  ConsumerState<ArmoryScreen> createState() => _ArmoryScreenState();
 }
 
-const _small = TextStyle(fontSize: 12, color: AppColors.parchment);
+class _ArmoryScreenState extends ConsumerState<ArmoryScreen> {
+  GearSlot _slot = GearSlot.weapon;
 
-void _say(BuildContext context, String? message) {
-  if (message == null) return;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final hero = ref.watch(characterProvider);
+    return ApeironPage(
+      title: 'Armory',
+      subtitle: 'Gear for the whole run',
+      boardPadding: const EdgeInsets.fromLTRB(12, 30, 12, 8),
+      actions: [
+        if (hero != null)
+          CurrencyChip(amount: hero.aperon, label: 'Aperon', height: 32),
+      ],
+      child: hero == null
+          ? Center(
+              child: Text(
+                'Create a hero first.',
+                style: UiText.body(s, size: 16),
+              ),
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: 230, child: _HeroPanel(hero)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    children: [
+                      PlankTabs<GearSlot>(
+                        values: GearSlot.values,
+                        labels: const ['Weapons', 'Armor', 'Trinkets'],
+                        icons: const [
+                          UiIcon.sword,
+                          UiIcon.shield,
+                          UiIcon.crown,
+                        ],
+                        selected: _slot,
+                        height: 34,
+                        onChanged: (v) => setState(() => _slot = v),
+                      ),
+                      const SizedBox(height: 6),
+                      Expanded(
+                        child: _Stock(
+                          key: PageStorageKey(_slot),
+                          hero: hero,
+                          slot: _slot,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
     );
+  }
 }
 
 class _HeroPanel extends ConsumerWidget {
@@ -80,136 +84,186 @@ class _HeroPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.skin;
     final c = hero.characterClass;
     final worn = hero.loadout;
-    final s = worn.stats;
-    return ListView(
-      padding: const EdgeInsets.all(10),
-      children: [
-        Row(
-          children: [
-            HeroPortrait(hero, size: 84),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final st = worn.stats;
+    return InsetBox(
+      padding: const EdgeInsets.all(8),
+      child: ListView(
+        padding: const EdgeInsets.only(right: 6),
+        children: [
+          Row(
+            children: [
+              PortraitFrame(
+                width: 64,
+                height: 72,
+                child: HeroPortrait(hero, size: 44),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hero.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UiText.gold(s, size: 16),
+                    ),
+                    Row(
+                      children: [
+                        UiIconView(classIcon(c), size: 14),
+                        const SizedBox(width: 3),
+                        Text(c.displayName, style: UiText.body(s, size: 12)),
+                      ],
+                    ),
+                    Text('Best room ${hero.bestRoom}', style: UiText.dim(s)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              for (final slot in GearSlot.values)
+                _WornSlot(
+                  slot: slot,
+                  item: worn.inSlot(slot),
+                  onRemove: slot == GearSlot.weapon || worn.inSlot(slot) == null
+                      ? null
+                      : () {
+                          final m = ref.read(shopActionsProvider).takeOff(slot);
+                          if (m != null) toastApeiron(context, m);
+                        },
+                ),
+            ],
+          ),
+          if (hero.run != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
                 children: [
-                  Text(
-                    hero.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppColors.gold, fontSize: 18),
+                  const UiIconView(UiIcon.padlock, size: 16),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Gear is locked until the paused run ends.',
+                      style: UiText.body(
+                        s,
+                        size: 11,
+                      ).copyWith(color: const Color(0xFFE0A060)),
+                    ),
                   ),
-                  Text(c.displayName, style: _small),
-                  Text('Best room ${hero.bestRoom}', style: _small),
                 ],
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (final slot in GearSlot.values)
-          _SlotTile(
-            slot: slot,
-            item: worn.inSlot(slot),
-            onRemove: slot == GearSlot.weapon || worn.inSlot(slot) == null
-                ? null
-                : () => _say(
-                    context,
-                    ref.read(shopActionsProvider).takeOff(slot),
-                  ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 10,
+            runSpacing: 3,
+            children: [
+              StatChip(UiIcon.heart, 'Health', '${c.hp + st.hp}', size: 12),
+              StatChip(UiIcon.mana, 'Mana', '${c.mp + st.mp}', size: 12),
+              StatChip(
+                UiIcon.sword,
+                'Attack',
+                '${(c.attack * (1 + st.damage)).round()}',
+                size: 12,
+              ),
+              StatChip(UiIcon.shield, 'Defence', '${c.defense}', size: 12),
+            ],
           ),
-        if (hero.run != null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              'Gear is locked until the paused run ends.',
-              style: TextStyle(fontSize: 12, color: Color(0xFFE0A060)),
+          const SizedBox(height: 4),
+          for (final line in st.lines)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const UiIconView(UiIcon.star, size: 12),
+                  const SizedBox(width: 4),
+                  Expanded(child: Text(line, style: UiText.body(s, size: 11))),
+                ],
+              ),
             ),
-          ),
-        const SizedBox(height: 6),
-        Text(
-          'Health ${c.hp + s.hp}    Mana ${c.mp + s.mp}\n'
-          'Attack ${(c.attack * (1 + s.damage)).round()}    '
-          'Defence ${c.defense}',
-          style: const TextStyle(fontSize: 13, color: AppColors.parchment),
-        ),
-        for (final line in s.lines)
-          Text('•  $line', style: const TextStyle(fontSize: 12, height: 1.35)),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _SlotTile extends StatelessWidget {
-  const _SlotTile({required this.slot, required this.item, this.onRemove});
+class _WornSlot extends StatelessWidget {
+  const _WornSlot({required this.slot, required this.item, this.onRemove});
   final GearSlot slot;
   final GearItem? item;
   final VoidCallback? onRemove;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 3),
-    padding: const EdgeInsets.all(5),
-    decoration: BoxDecoration(
-      color: AppColors.stone,
-      border: Border.all(
-        color: item == null ? AppColors.stoneLight : AppColors.gold,
-        width: 1.5,
-      ),
-      borderRadius: BorderRadius.circular(5),
-    ),
-    child: Row(
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    final it = item;
+    return Column(
       children: [
-        SizedBox.square(
-          dimension: 40,
-          child: item == null
-              ? const Icon(Icons.add, color: AppColors.stoneLight)
-              : GearIcon(item!),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                slot.label,
-                style: const TextStyle(fontSize: 11, color: AppColors.gold),
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Tooltip(
+              message: it == null
+                  ? '${slot.label}: empty'
+                  : '${slot.label}: ${it.name}',
+              child: ItemSlot(
+                size: 54,
+                rarity: it == null ? null : gearRarity(it),
+                child: it == null
+                    ? Opacity(
+                        opacity: .3,
+                        child: UiIconView(switch (slot) {
+                          GearSlot.weapon => UiIcon.sword,
+                          GearSlot.armor => UiIcon.shield,
+                          GearSlot.trinket => UiIcon.crown,
+                        }, size: 34),
+                      )
+                    : GearIcon(it, size: 38),
               ),
-              Text(
-                item?.name ?? 'Empty',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _small.copyWith(fontSize: 13),
+            ),
+            if (onRemove != null)
+              Positioned(
+                right: -8,
+                top: -8,
+                child: RoundButton(
+                  icon: UiIcon.close,
+                  size: 22,
+                  tooltip: 'Take off',
+                  onPressed: onRemove,
+                ),
               ),
-            ],
-          ),
+          ],
         ),
-        if (onRemove != null)
-          IconButton(
-            tooltip: 'Take off',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: onRemove,
-          ),
+        const SizedBox(height: 2),
+        Text(slot.label, style: UiText.dim(s, size: 10)),
       ],
-    ),
-  );
+    );
+  }
 }
 
 class _Stock extends StatelessWidget {
-  const _Stock({required this.hero, required this.slot});
+  const _Stock({super.key, required this.hero, required this.slot});
   final PlayerCharacter hero;
   final GearSlot slot;
 
   @override
   Widget build(BuildContext context) => ListView(
-    key: PageStorageKey(slot),
-    padding: const EdgeInsets.all(8),
+    padding: const EdgeInsets.only(right: 10),
     children: [
       for (final item in kGear)
         if (item.slot == slot && item.fits(hero.characterClass))
-          _GearCard(hero: hero, item: item),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _GearCard(hero: hero, item: item),
+          ),
     ],
   );
 }
@@ -224,102 +278,122 @@ class _GearCard extends ConsumerWidget {
     final s = item.style;
     if (s == null) return const [];
     final finisher = s.combo.last;
+    final skill = skillOf(item.id, item.owner!);
     return [
+      'Skill - ${skill.title}: ${skill.description}',
       'Damage ${(s.dps * 100).round()}%/s   '
           '${s.attacksPerSecond.toStringAsFixed(1)} attacks/s   '
           '${s.shot == null ? 'Reach ${s.combo.first.reach.round()}' : 'Range ${s.aimRange.round()}'}',
       if (finisher.pierce > 0) 'Finisher pierces ${finisher.pierce} enemies',
       if (s.trait != WeaponTrait.none)
-        '${s.trait.label}: ${s.trait.description}',
+        '${s.trait.label}: ${s.trait.description} '
+            '(also on ${ClassMove.of(item.owner!).title})',
     ];
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.skin;
     final shop = ref.read(shopActionsProvider);
     final owned = hero.owns(item);
     final worn = hero.loadout.inSlot(item.slot)?.id == item.id;
     final locked = !owned && hero.bestRoom < item.reachRoom;
-    final compact = FilledButton.styleFrom(
-      minimumSize: const Size(92, 36),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-    );
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: worn
-          ? const RoundedRectangleBorder(
-              side: BorderSide(color: AppColors.gold, width: 2),
-              borderRadius: BorderRadius.all(Radius.circular(4)),
-            )
-          : null,
+    final rarity = gearRarity(item);
+    return InsetBox(
+      glow: worn ? s.trim : null,
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       child: Opacity(
         opacity: locked ? 0.6 : 1,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              GearIcon(item, size: 46),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      style: const TextStyle(
-                        color: AppColors.gold,
-                        fontSize: 15,
-                      ),
-                    ),
-                    if (item.note.isNotEmpty) Text(item.note, style: _small),
-                    for (final l in _weaponLines) Text(l, style: _small),
-                    if (item.stats.lines.isNotEmpty)
-                      Text(item.stats.lines.join('   '), style: _small),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
+        child: Row(
+          children: [
+            ItemSlot(size: 56, rarity: rarity, child: GearIcon(item, size: 40)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (worn)
-                    const Text(
-                      'Equipped',
-                      style: TextStyle(color: AppColors.gold),
-                    )
-                  else if (owned)
-                    FilledButton(
-                      style: compact,
-                      onPressed: () => _say(context, shop.wear(item)),
-                      child: const Text('Equip'),
-                    )
-                  else
-                    FilledButton(
-                      style: compact,
-                      onPressed: locked || hero.aperon < item.price
-                          ? null
-                          : () => _say(
-                              context,
-                              shop.buyGear(item) ?? 'Bought ${item.name}.',
-                            ),
-                      child: Text('${item.price} Ap'),
-                    ),
-                  if (!owned && item.reachRoom > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(
-                        'Reach room ${item.reachRoom}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: locked
-                              ? const Color(0xFFE08060)
-                              : const Color(0xFF9AD88A),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: UiText.gold(s, size: 15),
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      Tag.rarity(rarity),
+                    ],
+                  ),
+                  if (item.note.isNotEmpty)
+                    Text(item.note, style: UiText.dim(s, size: 11)),
+                  for (final l in _weaponLines)
+                    Text(l, style: UiText.body(s, size: 11)),
+                  if (item.stats.lines.isNotEmpty)
+                    Text(
+                      item.stats.lines.join('   '),
+                      style: UiText.body(s, size: 11),
                     ),
                 ],
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (worn)
+                  const Tag('EQUIPPED', Color(0xFF9AD88A), size: 11)
+                else if (owned)
+                  PlankButton(
+                    label: 'Equip',
+                    height: 34,
+                    onPressed: () {
+                      final m = shop.wear(item);
+                      if (m != null) toastApeiron(context, m);
+                    },
+                  )
+                else
+                  PlankButton(
+                    label: '${item.price}',
+                    primary: true,
+                    height: 34,
+                    trailing: const Padding(
+                      padding: EdgeInsets.only(left: 4),
+                      child: UiIconView(UiIcon.aperon, size: 20),
+                    ),
+                    onPressed: locked || hero.aperon < item.price
+                        ? null
+                        : () => toastApeiron(
+                            context,
+                            shop.buyGear(item) ?? 'Bought ${item.name}.',
+                          ),
+                  ),
+                if (!owned && item.reachRoom > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        UiIconView(
+                          locked ? UiIcon.padlock : UiIcon.door,
+                          size: 13,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Reach room ${item.reachRoom}',
+                          style: UiText.body(s, size: 10).copyWith(
+                            color: locked
+                                ? const Color(0xFFFF8A60)
+                                : const Color(0xFF9AD88A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

@@ -2,8 +2,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/apeiron_app.dart';
+import 'ui/gen_art.dart';
+import 'features/settings/data/audio_settings.dart';
+import 'features/settings/data/ui_settings.dart';
+import 'game/art/sfx.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/character/domain/character_class.dart';
 import 'features/multiplayer/data/coop_lobby_repository.dart';
@@ -14,18 +19,23 @@ import 'features/social/data/social_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AudioSettings.load();
+  await UiSettings.load();
+  await GenArt.load();
+  Sfx.enable().ignore();
   await Firebase.initializeApp();
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  final prefs = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(FirebaseAuthRepository()),
         characterRepositoryProvider.overrideWithValue(
-          FirestoreCharacterRepository(),
+          CachedCharacterRepository(FirestoreCharacterRepository(), prefs),
         ),
         leaderboardRepositoryProvider.overrideWithValue(
           FirestoreLeaderboardRepository(),

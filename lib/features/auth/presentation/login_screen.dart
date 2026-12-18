@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_router.dart';
+import '../../../ui/widgets.dart';
 import '../data/auth_repository.dart';
 import 'auth_form.dart';
 
@@ -18,6 +19,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _password = TextEditingController();
   String? _error;
   bool _busy = false;
+
+  /// Checking for the account signed in last time.
+  bool _restoring = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    var signedIn = false;
+    try {
+      signedIn = await ref.read(authControllerProvider.notifier).restore();
+    } catch (_) {}
+    if (!mounted) return;
+    if (signedIn) {
+      context.go(Routes.home);
+    } else {
+      setState(() => _restoring = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -42,37 +65,49 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_restoring) {
+      return const Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            Positioned.fill(child: ApeironBackdrop()),
+            Center(child: ApeironLoader()),
+          ],
+        ),
+      );
+    }
     return AuthFrame(
       title: 'Enter the dungeon',
       children: [
-        TextField(
+        InsetField(
           controller: _email,
-          decoration: const InputDecoration(labelText: 'Email'),
+          hint: 'Email',
+          icon: UiIcon.envelope,
+          keyboardType: TextInputType.emailAddress,
         ),
         const SizedBox(height: 10),
-        TextField(
+        InsetField(
           controller: _password,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Password'),
+          hint: 'Password',
+          icon: UiIcon.padlock,
+          obscure: true,
+          onSubmitted: (_) => _busy ? null : _submit(),
         ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+        if (_error != null) FormError(_error!),
+        const SizedBox(height: 14),
+        Center(
+          child: PlankButton(
+            label: _busy ? 'Opening the gate...' : 'Login',
+            primary: true,
+            width: 200,
+            height: 48,
+            onPressed: _busy ? null : _submit,
           ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const CircularProgressIndicator()
-              : const Text('Login'),
         ),
-        TextButton(
-          onPressed: () => context.go(Routes.register),
-          child: const Text('No account? Register'),
+        AuthSwitch(
+          question: 'No account?',
+          action: 'Register',
+          onTap: () => context.go(Routes.register),
         ),
         const DevModeNotice(),
       ],

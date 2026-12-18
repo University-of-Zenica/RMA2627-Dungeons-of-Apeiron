@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../ui/fonts.dart';
+import '../ui/skin.dart';
+
 /// Dark medieval palette: cold stone, torch-lit gold and blood red.
 class AppColors {
   static const stoneDark = Color(0xFF16130F);
@@ -8,49 +11,52 @@ class AppColors {
   static const gold = Color(0xFFD9A441);
   static const parchment = Color(0xFFE8D9B5);
   static const blood = Color(0xFF8E1F1F);
+  static const good = Color(0xFF9AD88A);
+  static const warn = Color(0xFFE8A060);
+  static const bad = Color(0xFFFF7A60);
 }
 
+/// Material defaults in the colours of the active [UiSkin]; most screens draw
+/// their own boards and buttons on top (see `lib/ui/`).
 class AppTheme {
-  static ThemeData dark() {
+  static ThemeData of(UiSkin s) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.gold,
+      seedColor: s.trim,
       brightness: Brightness.dark,
-      primary: AppColors.gold,
-      surface: AppColors.stone,
-      error: AppColors.blood,
+      primary: s.trim,
+      surface: s.frameDark,
+      error: AppColors.bad,
     );
-    const borderSide = BorderSide(color: AppColors.gold, width: 1.5);
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: AppColors.stoneDark,
-      fontFamily: 'serif',
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.stone,
-        foregroundColor: AppColors.parchment,
-        centerTitle: true,
-      ),
-      cardTheme: const CardThemeData(
-        color: AppColors.stone,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: AppColors.stoneLight, width: 2),
-          borderRadius: BorderRadius.all(Radius.circular(4)),
+      scaffoldBackgroundColor: Colors.black,
+      fontFamily: UiFont.body,
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: s.frameDark,
+          border: Border.all(color: s.trim),
+          borderRadius: BorderRadius.circular(4),
         ),
+        textStyle: TextStyle(color: s.isLight ? s.boardLight : s.text),
       ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.stoneLight,
-          foregroundColor: AppColors.parchment,
-          side: borderSide,
-          minimumSize: const Size(180, 48),
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(4)),
-          ),
-        ),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbColor: WidgetStatePropertyAll(s.trim.withValues(alpha: .8)),
+        trackColor: WidgetStatePropertyAll(s.frameDark.withValues(alpha: .6)),
+        thickness: const WidgetStatePropertyAll(6),
+        radius: const Radius.circular(3),
+        thumbVisibility: const WidgetStatePropertyAll(true),
       ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-        focusedBorder: OutlineInputBorder(borderSide: borderSide),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: s.trim,
+        selectionColor: s.trim.withValues(alpha: .4),
+        selectionHandleColor: s.trim,
+      ),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+        },
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_router.dart';
+import '../../../ui/widgets.dart';
 import '../data/auth_repository.dart';
 import 'auth_form.dart';
 
@@ -47,39 +48,40 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     return AuthFrame(
       title: 'Create your account',
       children: [
-        TextField(
+        InsetField(
           controller: _username,
-          decoration: const InputDecoration(labelText: 'Username'),
+          hint: 'Username',
+          icon: UiIcon.person,
         ),
-        const SizedBox(height: 10),
-        TextField(
+        const SizedBox(height: 6),
+        InsetField(
           controller: _email,
-          decoration: const InputDecoration(labelText: 'Email'),
+          hint: 'Email',
+          icon: UiIcon.envelope,
+          keyboardType: TextInputType.emailAddress,
         ),
-        const SizedBox(height: 10),
-        TextField(
+        const SizedBox(height: 6),
+        InsetField(
           controller: _password,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Password'),
+          hint: 'Password',
+          icon: UiIcon.padlock,
+          obscure: true,
         ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+        if (_error != null) FormError(_error!),
+        const SizedBox(height: 8),
+        Center(
+          child: PlankButton(
+            label: _busy ? 'Signing the ledger...' : 'Register',
+            primary: true,
+            width: 200,
+            height: 46,
+            onPressed: _busy ? null : _submit,
           ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const CircularProgressIndicator()
-              : const Text('Register'),
         ),
-        TextButton(
-          onPressed: () => context.go(Routes.login),
-          child: const Text('Already have an account? Login'),
+        AuthSwitch(
+          question: 'Already have an account?',
+          action: 'Login',
+          onTap: () => context.go(Routes.login),
         ),
         const DevModeNotice(),
       ],

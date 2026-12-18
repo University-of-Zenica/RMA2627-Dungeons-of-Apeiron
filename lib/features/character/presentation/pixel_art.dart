@@ -1,13 +1,48 @@
+import '../../../ui/gen_art.dart';
+import '../../../game/combat/skills.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../game/art/game_art.dart';
 import '../../../game/combat/gear.dart';
+import '../../../game/combat/utility_items.dart';
+import '../../../ui/widgets.dart';
 import '../../shop/domain/cosmetics.dart';
 import '../domain/character_class.dart';
 
 /// First frame of a class's in-game sprite.
 String classSprite(CharacterClass c) =>
     '${GameArt.heroSprites[c.name]}_idle_anim_f0';
+
+/// Painted emblem of a class.
+UiIcon classIcon(CharacterClass c) => switch (c) {
+  CharacterClass.warrior => UiIcon.sword,
+  CharacterClass.healer => UiIcon.holyCross,
+  CharacterClass.mage => UiIcon.staff,
+  CharacterClass.archer => UiIcon.bow,
+  CharacterClass.tank => UiIcon.towerShield,
+};
+
+/// Painted emblem of a class's ability.
+UiIcon abilityIcon(CharacterClass c) => ClassMove.of(c).icon;
+
+/// Rarity of a piece of gear, by its price.
+Rarity gearRarity(GearItem item) => Rarity.ofAperon(item.price);
+
+/// A utility item's flask or bomb sprite.
+class UtilityIcon extends StatelessWidget {
+  const UtilityIcon(this.item, {super.key, this.size = 32});
+  final UtilityItem item;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => PixelSprite(
+    // Animated sprites are stored frame by frame.
+    item.icon == 'bomb' ? 'bomb_f0' : item.icon,
+    height: size,
+    recolor: item.recolor,
+  );
+}
 
 /// A crisp, enlarged sprite from the game's tileset.
 class PixelSprite extends StatelessWidget {
@@ -68,6 +103,17 @@ class GearIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = item.style;
+    final made = GenArt.image('weapons/${item.id}');
+    if (made != null) {
+      return SizedBox.square(
+        dimension: size,
+        child: RawImage(
+          image: made,
+          filterQuality: FilterQuality.none,
+          fit: BoxFit.contain,
+        ),
+      );
+    }
     if (style != null) {
       return SizedBox.square(
         dimension: size,

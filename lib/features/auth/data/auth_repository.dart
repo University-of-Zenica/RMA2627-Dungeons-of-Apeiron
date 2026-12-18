@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../character/domain/character_class.dart';
 
+/// Test account: endless Aperon on every hero and a god-mode switch.
+const kAdminEmail = 'admin@gmail.com';
+const kAdminPassword = '123123123';
+
 class AppUser {
   const AppUser({
     required this.uid,
@@ -12,6 +16,8 @@ class AppUser {
   final String uid;
   final String username;
   final String email;
+
+  bool get isAdmin => email.trim().toLowerCase() == kAdminEmail;
 }
 
 class AuthException implements Exception {
@@ -26,11 +32,24 @@ abstract class AuthRepository {
   Future<AppUser> register(String username, String email, String password);
   Future<AppUser> login(String email, String password);
   Future<void> logout();
+
+  /// The account still signed in from last time, if any.
+  Future<AppUser?> currentUser();
 }
 
 /// LOCAL DEVELOPMENT ONLY: in-memory accounts, nothing is synced online.
 class LocalDevAuthRepository implements AuthRepository {
-  final Map<String, ({String password, AppUser user})> _accounts = {};
+  final Map<String, ({String password, AppUser user})> _accounts = {
+    kAdminEmail: (
+      password: kAdminPassword,
+      user: const AppUser(
+        uid: 'local-admin',
+        username: 'Admin',
+        email: kAdminEmail,
+      ),
+    ),
+  };
+  AppUser? _current;
 
   @override
   Future<AppUser> register(
@@ -55,7 +74,7 @@ class LocalDevAuthRepository implements AuthRepository {
       email: key,
     );
     _accounts[key] = (password: password, user: user);
-    return user;
+    return _current = user;
   }
 
   @override
@@ -64,11 +83,14 @@ class LocalDevAuthRepository implements AuthRepository {
     if (entry == null || entry.password != password) {
       throw AuthException('Invalid email or password.');
     }
-    return entry.user;
+    return _current = entry.user;
   }
 
   @override
-  Future<void> logout() async {}
+  Future<void> logout() async => _current = null;
+
+  @override
+  Future<AppUser?> currentUser() async => _current;
 }
 
 /// Firebase Email/Password auth. Username is stored as the display name.
@@ -113,12 +135,28 @@ class FirebaseAuthRepository implements AuthRepository {
       );
       return _toUser(cred.user!);
     } on FirebaseAuthException catch (e) {
+      // The admin test account is made on its first login.
+      if (email.trim().toLowerCase() == kAdminEmail &&
+          password == kAdminPassword) {
+        try {
+          return await register('Admin', kAdminEmail, kAdminPassword);
+        } on AuthException {
+          // It exists already: the original error stands.
+        }
+      }
       throw AuthException(_message(e));
     }
   }
 
   @override
   Future<void> logout() => _auth.signOut();
+
+  /// Firebase keeps the session on the device between app starts.
+  @override
+  Future<AppUser?> currentUser() async {
+    final u = _auth.currentUser ?? await _auth.authStateChanges().first;
+    return u == null ? null : _toUser(u);
+  }
 
   static String _message(FirebaseAuthException e) => switch (e.code) {
     'email-already-in-use' => 'An account with this email already exists.',
@@ -150,6 +188,16 @@ class AuthController extends Notifier<AppUser?> {
   Future<void> login(String email, String password) async {
     state = await ref.read(authRepositoryProvider).login(email, password);
     await ref.read(rosterProvider.notifier).load(state!.uid);
+  }
+
+  /// Signs back in the account from last time. True if there was one.
+  Future<bool> restore() async {
+    if (state != null) return true;
+    final user = await ref.read(authRepositoryProvider).currentUser();
+    if (user == null) return false;
+    state = user;
+    await ref.read(rosterProvider.notifier).load(user.uid);
+    return true;
   }
 
   Future<void> logout() async {

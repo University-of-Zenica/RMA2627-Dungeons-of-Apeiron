@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_router.dart';
-import '../../../app/app_theme.dart';
+import '../../../ui/widgets.dart';
 import '../domain/character_class.dart';
 import 'pixel_art.dart';
 
@@ -16,44 +16,28 @@ class HeroesScreen extends ConsumerWidget {
     WidgetRef ref,
     PlayerCharacter hero,
   ) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete ${hero.name}?'),
-        content: Text(
+    final sure = await askApeiron(
+      context,
+      title: 'Delete ${hero.name}?',
+      message:
           'Their ${hero.aperon} Aperon, gear and records are lost for good.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: Colors.redAccent),
-            ),
-          ),
-        ],
-      ),
+      confirm: 'Delete',
+      cancel: 'Keep',
+      danger: true,
     );
-    if (sure ?? false) ref.read(rosterProvider.notifier).delete(hero.id);
+    if (sure) ref.read(rosterProvider.notifier).delete(hero.id);
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final roster = ref.watch(rosterProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Your Heroes  (${roster.heroes.length}/${HeroRoster.maxHeroes})',
-        ),
-      ),
-      body: GridView.extent(
-        padding: const EdgeInsets.all(12),
-        maxCrossAxisExtent: 270,
-        mainAxisExtent: 132,
+    return ApeironPage(
+      title: 'Your Heroes',
+      subtitle: '${roster.heroes.length} of ${HeroRoster.maxHeroes} heroes',
+      child: GridView.extent(
+        padding: const EdgeInsets.fromLTRB(2, 2, 10, 2),
+        maxCrossAxisExtent: 360,
+        mainAxisExtent: 112,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
         children: [
@@ -65,18 +49,12 @@ class HeroesScreen extends ConsumerWidget {
               onDelete: () => _delete(context, ref, h),
             ),
           if (!roster.isFull)
-            Card(
-              margin: EdgeInsets.zero,
-              child: InkWell(
-                onTap: () => context.push(Routes.character),
-                child: const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.add, size: 36, color: AppColors.gold),
-                    Text('New hero'),
-                  ],
-                ),
-              ),
+            PlankButton(
+              label: 'New hero',
+              icon: UiIcon.plus,
+              height: 112,
+              fontSize: 18,
+              onPressed: () => context.push(Routes.character),
             ),
         ],
       ),
@@ -99,66 +77,100 @@ class _HeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.skin;
     final run = hero.run;
-    const small = TextStyle(fontSize: 12, color: AppColors.parchment);
-    return Card(
-      margin: EdgeInsets.zero,
-      shape: selected
-          ? const RoundedRectangleBorder(
-              side: BorderSide(color: AppColors.gold, width: 2.5),
-              borderRadius: BorderRadius.all(Radius.circular(4)),
-            )
-          : null,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-          child: Row(
-            children: [
-              HeroPortrait(hero, size: 72),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return PlankButton(
+      label: hero.name,
+      selected: selected,
+      height: 112,
+      onPressed: onTap,
+      child: Row(
+        children: [
+          PortraitFrame(
+            width: 70,
+            height: 84,
+            selected: selected,
+            child: HeroPortrait(hero, size: 46),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      hero.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.gold,
-                        fontSize: 17,
-                      ),
-                    ),
-                    Text(hero.characterClass.displayName, style: small),
-                    Text('Best room ${hero.bestRoom}', style: small),
-                    Text('${hero.aperon} Aperon', style: small),
-                    if (run != null)
-                      Text(
-                        'Run paused at room ${run.room + 1}',
+                    Flexible(
+                      child: Text(
+                        hero.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF9AD88A),
-                        ),
+                        style: UiText.gold(s, size: 16),
                       ),
+                    ),
+                    if (selected) ...[
+                      const SizedBox(width: 4),
+                      const Tag('ACTIVE', Color(0xFF9AD88A), size: 7),
+                    ],
                   ],
                 ),
-              ),
-              Align(
-                alignment: Alignment.topRight,
-                child: IconButton(
-                  tooltip: 'Delete hero',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  onPressed: onDelete,
+                Row(
+                  children: [
+                    UiIconView(classIcon(hero.characterClass), size: 16),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '${hero.characterClass.displayName}  ·  Lv ${hero.level}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: UiText.body(s, size: 12),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                Text(
+                  'Best room ${hero.bestRoom}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: UiText.dim(s),
+                ),
+                Row(
+                  children: [
+                    const UiIconView(UiIcon.aperon, size: 15),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        '${hero.aperon} Aperon',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: UiText.body(s, size: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                if (run != null)
+                  Text(
+                    'Run paused at room ${run.room + 1}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: UiText.body(
+                      s,
+                      size: 11,
+                    ).copyWith(color: const Color(0xFF9AD88A)),
+                  ),
+              ],
+            ),
           ),
-        ),
+          Align(
+            alignment: Alignment.topRight,
+            child: RoundButton(
+              icon: UiIcon.trash,
+              size: 30,
+              tooltip: 'Delete hero',
+              onPressed: onDelete,
+            ),
+          ),
+        ],
       ),
     );
   }

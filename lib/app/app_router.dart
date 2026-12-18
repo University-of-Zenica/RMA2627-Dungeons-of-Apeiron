@@ -49,7 +49,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             GameScreen(coop: state.extra as CoopSessionArgs?),
       ),
       GoRoute(path: Routes.coop, builder: (_, _) => const CoopLobbyScreen()),
-      GoRoute(path: Routes.shop, builder: (_, _) => const ShopScreen()),
+      GoRoute(
+        path: Routes.shop,
+        builder: (_, state) => ShopScreen(initialTab: state.extra as String?),
+      ),
       GoRoute(path: Routes.guilds, builder: (_, _) => const GuildScreen()),
       GoRoute(
         path: Routes.leaderboard,

@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_router.dart';
-import '../../../app/app_theme.dart';
+import '../../../ui/flags.dart';
+import '../../../ui/widgets.dart';
 import '../domain/character_class.dart';
 import 'pixel_art.dart';
 
@@ -58,71 +59,129 @@ class _CharacterSelectScreenState extends ConsumerState<CharacterSelectScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Create Your Hero')),
-      body: Row(
+    final sk = context.skin;
+    return ApeironPage(
+      title: 'Create Your Hero',
+      subtitle: 'Choose class & details',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             flex: 3,
             child: ListView(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.only(right: 10),
               children: [
                 for (final c in CharacterClass.values)
-                  Card(
-                    shape: _class == c
-                        ? const RoundedRectangleBorder(
-                            side: BorderSide(color: AppColors.gold, width: 2),
-                          )
-                        : null,
-                    child: ListTile(
-                      leading: PixelSprite(classSprite(c), height: 44),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _ClassCard(
+                      c: c,
+                      selected: _class == c,
                       onTap: () => setState(() => _class = c),
-                      title: Text(
-                        c.displayName,
-                        style: const TextStyle(color: AppColors.gold),
-                      ),
-                      subtitle: Text(
-                        'HP ${c.hp}  MP ${c.mp}  ATK ${c.attack}  DEF ${c.defense}  •  Skill: ${c.abilityName}',
-                      ),
                     ),
                   ),
               ],
             ),
           ),
+          Container(width: 2, color: sk.frameDark.withValues(alpha: .6)),
+          const SizedBox(width: 12),
           Expanded(
             flex: 2,
             child: ListView(
-              padding: const EdgeInsets.all(12),
               children: [
-                TextField(
-                  controller: _name,
-                  decoration: const InputDecoration(labelText: 'Hero name'),
+                Center(
+                  child: PortraitFrame(
+                    width: 86,
+                    height: 92,
+                    child: PixelSprite(classSprite(_class), height: 56),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _country,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Country'),
-                  items: [
-                    for (final c in _countries)
-                      DropdownMenuItem(value: c, child: Text(c)),
+                const SizedBox(height: 8),
+                InsetField(
+                  controller: _name,
+                  hint: 'Hero name',
+                  icon: UiIcon.helmet,
+                  height: 40,
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    CountryFlag(_country, height: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: InsetDropdown<String>(
+                        value: _country,
+                        items: _countries,
+                        label: (c) => c,
+                        height: 40,
+                        onChanged: (v) => setState(() => _country = v),
+                      ),
+                    ),
                   ],
-                  onChanged: (v) => setState(() => _country = v ?? _country),
                 ),
                 if (_error != null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      style: UiText.body(
+                        sk,
+                        size: 12,
+                      ).copyWith(color: const Color(0xFFFF8A70)),
                     ),
                   ),
-                const SizedBox(height: 16),
-                FilledButton(
+                const SizedBox(height: 10),
+                PlankButton(
+                  label: 'Create Hero',
+                  primary: true,
+                  height: 44,
                   onPressed: _create,
-                  child: const Text('Create Hero'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClassCard extends StatelessWidget {
+  const _ClassCard({
+    required this.c,
+    required this.selected,
+    required this.onTap,
+  });
+  final CharacterClass c;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.skin;
+    return PlankButton(
+      label: '',
+      selected: selected,
+      height: 54,
+      onPressed: onTap,
+      child: Row(
+        children: [
+          UiIconView(classIcon(c), size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(c.displayName, style: UiText.gold(s, size: 16)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'HP ${c.hp}   MP ${c.mp}   ATK ${c.attack}   '
+                    'DEF ${c.defense}   •   ${c.abilityName}',
+                    style: UiText.body(s, size: 12),
+                  ),
                 ),
               ],
             ),

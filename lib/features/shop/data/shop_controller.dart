@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../game/art/sfx.dart';
 import '../../../game/combat/gear.dart';
+import '../../../ui/skin.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../character/domain/character_class.dart';
 import '../domain/cosmetics.dart';
@@ -19,8 +21,16 @@ class ShopActions {
   PlayerCharacter get _hero => ref.read(characterProvider)!;
   void _save(PlayerCharacter h) => ref.read(rosterProvider.notifier).update(h);
 
+  /// Coins on success, a dull thud on refusal.
+  String? _ring(String? error, {String ok = 'buy'}) {
+    Sfx.play(error == null ? ok : 'denied', volume: .6);
+    return error;
+  }
+
   /// Buys a tint. Returns an error message or null.
-  String? buyTint(Cosmetic c) {
+  String? buyTint(Cosmetic c) => _ring(_buyTint(c));
+
+  String? _buyTint(Cosmetic c) {
     final h = _hero;
     if (h.ownedTints.contains(c.id)) return 'Already owned.';
     if (h.aperon < c.price) return 'Not enough Aperon.';
@@ -34,11 +44,40 @@ class ShopActions {
     return null;
   }
 
-  void selectTint(String id) => _save(_hero.copyWith(tint: id));
+  void selectTint(String id) {
+    Sfx.play('equip', volume: .6);
+    _save(_hero.copyWith(tint: id));
+  }
+
+  /// Buys an interface skin and puts it on. Returns an error message or null.
+  String? buySkin(UiSkin skin) => _ring(_buySkin(skin));
+
+  String? _buySkin(UiSkin skin) {
+    final h = _hero;
+    if (h.ownedSkins.contains(skin.id) || skin.price == 0) {
+      return 'Already owned.';
+    }
+    if (h.aperon < skin.price) return 'Not enough Aperon.';
+    _save(
+      h.copyWith(
+        aperon: h.aperon - skin.price,
+        ownedSkins: [...h.ownedSkins, skin.id],
+        uiSkin: skin.id,
+      ),
+    );
+    return null;
+  }
+
+  void selectSkin(String id) {
+    Sfx.play('equip', volume: .6);
+    _save(_hero.copyWith(uiSkin: id));
+  }
 
   /// Buys [item] and puts it on (unless a paused run keeps the old gear).
   /// Returns an error message or null.
-  String? buyGear(GearItem item) {
+  String? buyGear(GearItem item) => _ring(_buyGear(item));
+
+  String? _buyGear(GearItem item) {
     final h = _hero;
     if (!item.fits(h.characterClass)) {
       return 'Only for the ${item.owner!.displayName}.';
@@ -51,13 +90,15 @@ class ShopActions {
     _save(
       h.copyWith(aperon: h.aperon - item.price, gear: [...h.gear, item.id]),
     );
-    if (h.run == null) wear(item);
+    if (h.run == null) _wear(item);
     return null;
   }
 
   /// Puts on an owned [item]. Gear is fixed for a whole run, so it cannot be
   /// swapped while one is paused.
-  String? wear(GearItem item) {
+  String? wear(GearItem item) => _ring(_wear(item), ok: 'equip');
+
+  String? _wear(GearItem item) {
     final h = _hero;
     if (!h.owns(item) || !item.fits(h.characterClass)) return 'Not owned.';
     if (h.run != null) return 'Finish or abandon the paused run first.';
@@ -129,3 +170,8 @@ class ShopActions {
 }
 
 final shopActionsProvider = Provider<ShopActions>(ShopActions.new);
+
+/// The interface skin of the selected hero; oakwood without a hero.
+final uiSkinProvider = Provider<UiSkin>(
+  (ref) => skinById(ref.watch(characterProvider)?.uiSkin),
+);

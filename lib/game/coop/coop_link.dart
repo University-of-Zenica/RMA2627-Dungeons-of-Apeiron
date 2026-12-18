@@ -12,26 +12,45 @@ import '../components/projectile.dart';
 import 'coop_transport.dart';
 import 'remote_player.dart';
 
-/// Host-authoritative 2-player sync (~10 Hz).
-///
-/// Host: simulates enemies, rooms and loot; streams a world snapshot and its
-/// own position; applies the guest's hits and forwards damage to the guest.
-/// Guest: mirrors the host's room/enemies, moves and attacks locally and sends
-/// its position and hits.
-class CoopLink {
-  CoopLink({required this.role, required this.transport});
+int _i(Object? v) => (v as num?)?.toInt() ?? 0;
+double _d(Object? v) => (v as num?)?.toDouble() ?? 0;
+List<Object?> _list(Object? v) => v is List ? v : const [];
 
-  final CoopRole role;
+/// Host-authoritative co-op sync for up to three players (~10 Hz).
+///
+/// Host (slot 0): simulates enemies, rooms and loot; streams a world
+/// snapshot and its own position; applies the guests' hits and forwards
+/// damage to whoever was hit. Guests: mirror the host's room and enemies,
+/// move and attack locally and send their position and hits.
+class CoopLink {
+  CoopLink({required this.transport, this.name = ''});
+
   final CoopTransport transport;
+
+  /// This player's hero name, shown above their head on the other screens.
+  final String name;
   static const interval = 0.1;
+
+  /// A partner silent for this long has left (closed app, lost connection).
+  static const timeout = 15.0;
 
   late ApeironGame _game;
   StreamSubscription<Map<String, dynamic>>? _sub;
   double _timer = 0;
+  double _clock = 0;
   bool _closed = false;
   final _ghosts = <GhostProjectile>[];
+  final _heard = <int, double>{};
+  final _left = <int>{};
+  final _seenAttacks = <int, int>{};
+  int _attacks = 0;
 
-  bool get isHost => role == CoopRole.host;
+  int get slot => transport.slot;
+  bool get isHost => slot == 0;
+  CoopRole get role => roleOf(slot);
+
+  /// Slots of the partners who left the session.
+  Set<int> get leftSlots => _left;
 
   static final _types = {
     for (final t in [
@@ -52,6 +71,10 @@ class CoopLink {
 
   void update(double dt) {
     if (_closed) return;
+    _clock += dt;
+    for (final e in _heard.entries.toList()) {
+      if (_clock - e.value > timeout) _partnerLeft(e.key);
+    }
     _timer += dt;
     if (_timer < interval) return;
     _timer = 0;
@@ -72,13 +95,12 @@ class CoopLink {
       'sh': _game.inShop,
       'at': _attacks,
       'aa': (math.atan2(p.aim.y, p.aim.x) * 100).round(),
+      'cl': _game.characterClass.name,
+      'n': name,
     };
   }
 
-  int _attacks = 0;
-  int _seenAttacks = 0;
-
-  /// Counts attacks so the partner can show them.
+  /// Counts attacks so the partners can show them.
   void noteAttack() => _attacks++;
 
   Map<String, dynamic> _snapshot() => {
@@ -86,6 +108,8 @@ class CoopLink {
     'sd': _game.inSideRoom,
     'sh': _game.inShop,
     'ph': _game.phase.index,
+    'ps': _game.partySize,
+    'lf': [..._left],
     'e': [
       for (final e in _game.enemies)
         if (!e.isDead)
@@ -119,9 +143,9 @@ class CoopLink {
     'k': knock.round(),
     'h': heavy,
     if (chill) 'c': true,
-  });
+  }, to: 0);
 
-  /// Host: shows a ground warning on the guest's screen too.
+  /// Host: shows a ground warning on the guests' screens too.
   void sendHazard(Vector2 at, double radius, double delay, int hot, int cool) {
     if (!isHost) return;
     transport.send({
@@ -135,94 +159,172 @@ class CoopLink {
     });
   }
 
-  void sendDamage(int raw, HitEffect effect) =>
-      transport.send({'t': 'dmg', 'raw': raw, 'fx': effect.index});
+  /// Host: a monster hit the partner in [slot].
+  void sendDamage(int slot, int raw, HitEffect effect) =>
+      transport.send({'t': 'dmg', 'raw': raw, 'fx': effect.index}, to: slot);
 
+  /// Host: kill XP and bonus gold, shared by everyone.
   void sendReward(int xp, int gold) =>
       transport.send({'t': 'rw', 'xp': xp, 'gold': gold});
+
+  /// Host: loot on the floor. [id] is set for items only one player may take.
+  void sendDrop(Map<String, dynamic> drop) =>
+      transport.send({'t': 'drop', ...drop});
+
+  /// Host: who got the shared item [id].
+  void sendTaken(String id, int by) =>
+      transport.send({'t': 'taken', 'id': id, 'by': by});
+
+  /// Guest: asks the host for the shared item [id].
+  void sendClaim(String id) => transport.send({'t': 'claim', 'id': id}, to: 0);
+
+  /// Guest: walked into the side-room portal.
+  void sendPortal() => transport.send({'t': 'portal'}, to: 0);
+
+  /// Host: a superboss fell, fallen heroes rise.
+  /// A skill or class move was used: partners show it too.
+  void sendSkill(int k, Vector2 at, Vector2 aim, {int trait = 0}) =>
+      transport.send({
+        't': 'sk',
+        'k': k,
+        'x': at.x.round(),
+        'y': at.y.round(),
+        'ax': (aim.x * 100).round(),
+        'ay': (aim.y * 100).round(),
+        if (trait != 0) 'tr': trait,
+      });
+
+  /// Guest: a skill status for a monster (the host runs monsters).
+  void sendStatus(int enemyId, int status, double seconds) => transport.send({
+    't': 'st',
+    'id': enemyId,
+    's': status,
+    'd': (seconds * 10).round(),
+  }, to: 0);
+
+  void sendRevive() => transport.send({'t': 'revive'});
+
+  /// Host: every hero has fallen.
+  void sendPartyWiped() => transport.send({'t': 'over'});
 
   // ---- incoming ----
 
   void _onMessage(Map<String, dynamic> m) {
     if (_closed) return;
+    final from = _i(m['_f']);
+    if (_left.contains(from)) return;
+    _heard[from] = _clock;
     final p = m['p'];
-    if (p is Map) _onPlayer(p);
+    if (p is Map) _onPlayer(from, p);
     final s = m['s'];
-    if (s is Map && !isHost) _applySnapshot(s);
+    if (s is Map && !isHost && from == 0) _applySnapshot(s);
     switch (m['t']) {
       case 'hit' when isHost:
         _game.applyRemoteHit(
-          m['id'] as int,
-          m['dmg'] as int,
-          knock: (m['k'] as num? ?? 0).toDouble(),
+          from,
+          _i(m['id']),
+          _i(m['dmg']),
+          knock: _d(m['k']),
           heavy: m['h'] == true,
           chill: m['c'] == true,
         );
+      case 'sk':
+        _game.onRemoteSkill(
+          from,
+          _i(m['k']),
+          Vector2(_d(m['x']), _d(m['y'])),
+          Vector2(_d(m['ax']) / 100, _d(m['ay']) / 100),
+          _i(m['tr']),
+        );
+      case 'st' when isHost:
+        _game.applyRemoteStatus(from, _i(m['id']), _i(m['s']), _d(m['d']) / 10);
+      case 'claim' when isHost:
+        _game.onClaim(from, '${m['id']}');
+      case 'portal' when isHost:
+        _game.onRemotePortal();
       case 'hz' when !isHost:
         _game.world.add(
           Hazard(
-            at: Vector2((m['x'] as num).toDouble(), (m['y'] as num).toDouble()),
-            radius: (m['r'] as num).toDouble(),
-            delay: (m['d'] as num) / 1000,
+            at: Vector2(_d(m['x']), _d(m['y'])),
+            radius: _d(m['r']),
+            delay: _i(m['d']) / 1000,
             damage: 0,
-            hot: m['c1'] as int,
-            cool: m['c2'] as int,
+            hot: _i(m['c1']),
+            cool: _i(m['c2']),
             mirror: true,
           ),
         );
       case 'dmg' when !isHost:
         _game.player.takeDamage(
-          m['raw'] as int,
-          effect: HitEffect.values[m['fx'] as int],
+          _i(m['raw']),
+          effect: HitEffect.values[_i(m['fx'])],
         );
       case 'rw' when !isHost:
-        _game.gainReward(m['xp'] as int, m['gold'] as int);
+        _game.gainReward(_i(m['xp']), _i(m['gold']));
+      case 'drop' when !isHost:
+        _game.mirrorDrop(m);
+      case 'taken' when !isHost:
+        _game.onTaken('${m['id']}', _i(m['by']));
+      case 'revive' when !isHost:
+        _game.revive();
+      case 'over' when !isHost:
+        _game.onPartyWiped?.call();
       case 'bye':
-        _game.remote?.visible = false;
-        if (!isHost) _game.onCoopEnd?.call();
+        _partnerLeft(from);
     }
   }
 
-  void _onPlayer(Map p) {
-    final r = _game.remote;
-    if (r == null) return;
-    if (p['r'] != _game.roomIndex ||
-        p['sd'] != _game.inSideRoom ||
+  void _partnerLeft(int from) {
+    if (_left.contains(from)) return;
+    _left.add(from);
+    _heard.remove(from);
+    transport.dropPeer(from);
+    _game.partnerLeft(from);
+    if (from == 0 && !isHost) _game.onCoopEnd?.call();
+  }
+
+  void _onPlayer(int from, Map p) {
+    final r = _game.remoteFor(from);
+    if (_i(p['r']) != _game.roomIndex ||
+        (p['sd'] == true) != _game.inSideRoom ||
         (p['sh'] == true) != _game.inShop) {
       r.visible = false;
       return;
     }
     r.apply(
-      x: (p['x'] as num).toDouble(),
-      y: (p['y'] as num).toDouble(),
-      hp: p['hp'] as int,
-      maxHp: p['mh'] as int,
-      color: p['c'] as int,
+      x: _d(p['x']),
+      y: _d(p['y']),
+      hp: _i(p['hp']),
+      maxHp: math.max(1, _i(p['mh'])),
+      color: _i(p['c']),
       dead: p['dd'] == true,
+      heroClass: p['cl'] as String?,
+      name: p['n'] as String?,
     );
-    final attacks = p['at'] as int? ?? 0;
-    if (attacks != _seenAttacks) {
-      _seenAttacks = attacks;
-      _game.fx.slash(
-        r.position,
-        (p['aa'] as num? ?? 0) / 100,
-        46,
-        0.9,
-        0xFFB8DCFF,
-      );
+    final attacks = _i(p['at']);
+    if (attacks != (_seenAttacks[from] ?? 0)) {
+      _seenAttacks[from] = attacks;
+      _game.fx.slash(r.position, _i(p['aa']) / 100, 46, 0.9, 0xFFB8DCFF);
     }
   }
 
   void _applySnapshot(Map s) {
-    final room = s['r'] as int;
+    // The host gave up on us (we were away too long): the session is over.
+    if (_list(s['lf']).any((v) => _i(v) == slot)) {
+      _partnerLeft(0);
+      return;
+    }
     _game
-      ..mirrorRoom(room, side: s['sd'] == true, shop: s['sh'] == true)
-      ..mirrorPhase(RoomPhase.values[s['ph'] as int]);
+      ..hostPartySize = math.max(1, _i(s['ps']))
+      ..mirrorRoom(_i(s['r']), side: s['sd'] == true, shop: s['sh'] == true)
+      ..mirrorPhase(RoomPhase.values[_i(s['ph'])]);
 
     final seen = <int>{};
     final byId = {for (final e in _game.enemies) e.netId: e};
-    for (final row in (s['e'] as List).cast<List>()) {
-      final id = row[0] as int;
+    for (final raw in _list(s['e'])) {
+      if (raw is! List || raw.length < 8) continue;
+      final row = raw;
+      final id = _i(row[0]);
       final type = _types[row[1]];
       if (type == null) continue;
       seen.add(id);
@@ -230,27 +332,22 @@ class CoopLink {
       if (e == null) {
         e = Enemy(
           type: type,
-          start: Vector2(
-            (row[2] as num).toDouble(),
-            (row[3] as num).toDouble(),
-          ),
+          start: Vector2(_d(row[2]), _d(row[3])),
           difficulty: _game.blueprint.difficulty,
+          partyScale: _game.partyScale,
           mirror: true,
           netId: id,
-          elite: EliteKind.values[row[5] as int],
+          elite: EliteKind.values[_i(row[5])],
         );
         _game.addMirror(e);
       }
-      e.netPosition.setValues(
-        (row[2] as num).toDouble(),
-        (row[3] as num).toDouble(),
-      );
-      final hp = row[4] as int;
+      e.netPosition.setValues(_d(row[2]), _d(row[3]));
+      final hp = _i(row[4]);
       if (hp < e.hp) e.flash();
       e.hp = hp;
-      final state = EnemyState.values[row[6] as int];
+      final state = EnemyState.values[_i(row[6])];
       if (state != e.state) e.enter(state);
-      final a = (row[7] as num) / 100;
+      final a = _i(row[7]) / 100;
       e.aim.setValues(math.cos(a), math.sin(a));
     }
     for (final e in byId.values) {
@@ -263,18 +360,19 @@ class CoopLink {
       g.removeFromParent();
     }
     _ghosts.clear();
-    for (final row in (s['pr'] as List).cast<List>()) {
+    for (final raw in _list(s['pr'])) {
+      if (raw is! List || raw.length < 4) continue;
       final g = GhostProjectile(
-        Vector2((row[0] as num).toDouble(), (row[1] as num).toDouble()),
-        ShotKind.values[row[2] as int],
-        (row[3] as num) / 100,
+        Vector2(_d(raw[0]), _d(raw[1])),
+        ShotKind.values[_i(raw[2])],
+        _i(raw[3]) / 100,
       );
       _ghosts.add(g);
       _game.world.add(g);
     }
   }
 
-  /// Tells the partner we are leaving and releases the transport.
+  /// Tells the partners we are leaving and releases the transport.
   Future<void> close() async {
     if (_closed) return;
     transport.send({'t': 'bye'});

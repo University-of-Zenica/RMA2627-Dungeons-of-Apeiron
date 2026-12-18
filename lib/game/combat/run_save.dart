@@ -12,6 +12,7 @@ class RunSave {
     this.blessings = 0,
     this.secondChances = 0,
     this.items = const {},
+    this.dead = false,
   });
 
   final int seed;
@@ -31,6 +32,9 @@ class RunSave {
   final int secondChances;
   final Map<String, int> items;
 
+  /// Co-op: the hero had fallen and waits to be revived.
+  final bool dead;
+
   Map<String, dynamic> toMap() => {
     'seed': seed,
     'room': room,
@@ -42,6 +46,7 @@ class RunSave {
     'blessings': blessings,
     'secondChances': secondChances,
     'items': items,
+    if (dead) 'dead': true,
   };
 
   static RunSave? fromMap(Object? map) {
@@ -60,8 +65,55 @@ class RunSave {
       secondChances: n('secondChances'),
       items: {
         if (items is Map)
-          for (final e in items.entries) '${e.key}': (e.value as num).toInt(),
+          for (final e in items.entries)
+            if (e.value is num) '${e.key}': (e.value as num).toInt(),
       },
+      dead: map['dead'] == true,
+    );
+  }
+}
+
+/// One hero's part of a paused co-op session. Every player keeps their own;
+/// only the host's copy is listed for resuming, and only players who still
+/// hold theirs may join it again.
+class CoopRunSave {
+  const CoopRunSave({
+    required this.id,
+    required this.host,
+    required this.party,
+    required this.run,
+  });
+
+  /// Session id shared by the whole party.
+  final String id;
+  final bool host;
+
+  /// Names of the other players at the last checkpoint.
+  final List<String> party;
+  final RunSave run;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'host': host,
+    'party': party,
+    'run': run.toMap(),
+  };
+
+  static CoopRunSave? fromMap(Object? map) {
+    if (map is! Map) return null;
+    final run = RunSave.fromMap(map['run']);
+    final id = map['id'];
+    if (run == null || id is! String) return null;
+    final party = map['party'];
+    return CoopRunSave(
+      id: id,
+      host: map['host'] == true,
+      party: [
+        if (party is List)
+          for (final p in party)
+            if (p is String) p,
+      ],
+      run: run,
     );
   }
 }

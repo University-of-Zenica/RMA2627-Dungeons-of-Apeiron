@@ -3,9 +3,15 @@ import 'dart:math' as math;
 import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 
+import '../../ui/icons.dart';
+import '../../ui/paint.dart';
+import '../../ui/fonts.dart';
 import '../apeiron_game.dart';
 import '../generation/dungeon_generator.dart';
 import 'enemy.dart';
+import 'hud_art.dart';
+import '../../ui/pixel.dart';
+import '../../ui/grad.dart';
 
 /// Screen-space HUD: hero bars, boss bar, room title, banners and arrows
 /// pointing at the last enemies or the exit.
@@ -36,38 +42,37 @@ class Hud extends PositionComponent {
   @override
   void render(Canvas canvas) {
     if (game.inScene) return _scene(canvas, game.size);
-    final p = game.player;
-    const x = 112.0, y = 14.0, w = 180.0;
-    final hp = p.hp / p.maxHp;
-    _bar(canvas, x, y, w, 15, hp, 0xFFB83232, ghost: _shownHp);
-    _bar(canvas, x, y + 18, w * 0.8, 8, p.mp / p.maxMp, 0xFF3A6AB8);
-    _text(canvas, '${p.hp} / ${p.maxHp}', x + 6, y, 11);
-    _text(
-      canvas,
-      'Lv ${game.level}    ${game.gold} gold    ${game.aperon} Aperon    '
-      '${game.inShop
-          ? 'Merchant'
-          : game.inSideRoom
-          ? 'Side room'
-          : 'Room ${game.roomIndex + 1}'}',
-      x + 2,
-      y + 29,
-      12,
-    );
+    _heroPanel(canvas);
 
     final size = game.size;
     final bosses = game.enemies.where((e) => e.isBoss && !e.isDead);
     if (bosses.isNotEmpty) _bossBar(canvas, bosses.first, size.x);
 
-    if (p.isDead) {
-      _centred(canvas, 'You have fallen', size.y * 0.3, 24);
+    final art = game.hudArt;
+    if (game.player.isDead) {
+      _centred(canvas, 'You have fallen', size.y * 0.3, 26, color: 0xFFFF9A7A);
     } else if (game.phase == RoomPhase.unlocked) {
-      _centred(canvas, 'The way is open', 46, 16, color: 0xFFFFE08A);
+      const w = 210.0, h = 28.0;
+      art.draw(
+        canvas,
+        'msg:open',
+        const Size(w, h),
+        Offset(size.x / 2 - w / 2, 10),
+        (c, s) => HudArt.drawPlaque(
+          c,
+          s,
+          art.skin,
+          'The way is open',
+          const Color(0xFF4A2E14),
+        ),
+        opacity: .5 + .5 * math.sin(_t * 3).abs(),
+        text: true,
+      );
       if (game.canLeaveSafely) {
         _centred(
           canvas,
           'Progress saved - you may leave safely',
-          68,
+          42,
           12,
           color: 0xFF9AD88A,
         );
@@ -77,16 +82,171 @@ class Hud extends PositionComponent {
     _arrows(canvas, size);
   }
 
+  /// A framed bar on the pixel grid, baked once per pixel of fill.
+  void _bar(Canvas canvas, Rect r, double f, Color fill, {double ghost = 0}) {
+    final steps = (r.width / kUiPixel).round();
+    final fi = (f.clamp(0, 1) * steps).round();
+    final gi = (ghost.clamp(0, 1) * steps).round();
+    game.hudArt.draw(
+      canvas,
+      'bar:${r.width}x${r.height}:${fill.toARGB32()}:$fi:$gi',
+      r.size,
+      r.topLeft,
+      (c, size) => UiPaint.bar(
+        c,
+        Offset.zero & size,
+        game.hudArt.skin,
+        fi / steps,
+        fill,
+        ghost: gi / steps,
+      ),
+    );
+  }
+
+  /// Class medallion, health and mana, then gold, Aperon and the room.
+  void _heroPanel(Canvas canvas) {
+    final art = game.hudArt;
+    final s = art.skin;
+    final p = game.player;
+    const mx = 8.0, my = 6.0, md = 56.0;
+    const bx = mx + md + 2, bw = 176.0;
+    // Plank behind the bars.
+    art.draw(
+      canvas,
+      'barplate',
+      const Size(bw + 22, 40),
+      const Offset(bx - 12, my + 6),
+      (c, size) => UiPaint.button(
+        c,
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+        s,
+        seed: 4,
+      ),
+    );
+    _bar(
+      canvas,
+      const Rect.fromLTWH(bx + 4, my + 14, bw - 8, 13),
+      p.hp / p.maxHp,
+      const Color(0xFFC0302A),
+      ghost: _shownHp,
+    );
+    _bar(
+      canvas,
+      const Rect.fromLTWH(bx + 4, my + 33, (bw - 8) * .8, 6),
+      p.mp / p.maxMp,
+      const Color(0xFF3A7FE0),
+    );
+    _text(canvas, '${p.hp} / ${p.maxHp}', bx + 10, my + 13.5, 10.5);
+    // Medallion with the class emblem, and the level on a gem.
+    art.draw(
+      canvas,
+      'medal:${game.characterClass.name}',
+      const Size(md, md),
+      const Offset(mx, my),
+      (c, size) {
+        final o = Offset(size.width / 2, size.height / 2);
+        UiPaint.roundButton(c, o, size.width / 2 - 1, s);
+        c.drawCircle(
+          o,
+          size.width * .34,
+          Paint()..color = const Color(0x66000000),
+        );
+        UiIcons.paint(c, switch (game.characterClass.name) {
+          'healer' => UiIcon.holyCross,
+          'mage' => UiIcon.staff,
+          'archer' => UiIcon.bow,
+          'tank' => UiIcon.towerShield,
+          _ => UiIcon.sword,
+        }, Rect.fromCircle(center: o, radius: size.width * .3));
+      },
+    );
+    art.draw(
+      canvas,
+      'lvlbadge',
+      const Size(24, 24),
+      const Offset(mx + md - 20, my + md - 20),
+      (c, size) {
+        final o = Offset(size.width / 2, size.height / 2);
+        c.drawCircle(o, 12, Paint()..color = const Color(0xFF1C120A));
+        c.drawCircle(
+          o,
+          11,
+          Paint()
+            ..shader = uiRadial(o - const Offset(3, 3), 14, [
+              s.trimLight,
+              s.trim,
+              s.trimDark,
+            ]),
+        );
+      },
+    );
+    final lv = _layout('${game.level}', 11, 0xFF3A2410, shadow: false);
+    lv.paint(
+      canvas,
+      Offset(mx + md - 8 - lv.width / 2, my + md - 8 - lv.height / 2),
+    );
+
+    // Currency and room line.
+    const ry = my + md + 4;
+    art.draw(
+      canvas,
+      'statrow',
+      const Size(bw + 70, 22),
+      const Offset(mx, ry),
+      (c, size) => UiPaint.inset(
+        c,
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(11)),
+        s,
+      ),
+      opacity: .9,
+    );
+    var x = mx + 14;
+    void stat(UiIcon icon, String value) {
+      art.icon(canvas, icon, Offset(x, ry + 11), 17);
+      final t = _layout(value, 11.5, 0xFFF6E8C8);
+      t.paint(canvas, Offset(x + 11, ry + 11 - t.height / 2));
+      x += 11 + t.width + 14;
+    }
+
+    stat(UiIcon.coin, '${game.gold}');
+    stat(UiIcon.aperon, '${game.aperon}');
+    stat(
+      UiIcon.door,
+      game.inShop
+          ? 'Merchant'
+          : game.inSideRoom
+          ? 'Side room'
+          : 'Room ${game.roomIndex + 1}',
+    );
+  }
+
   void _title(Canvas canvas, Vector2 size) {
-    final alpha =
-        (math.min(1, math.min(_titleAge * 3, (2.6 - _titleAge) * 2)) * 255)
-            .round()
-            .clamp(0, 255);
+    final opacity = math.min(
+      1.0,
+      math.min(_titleAge * 3, (2.6 - _titleAge) * 2),
+    );
     final bp = game.blueprint;
-    canvas.saveLayer(null, Paint()..color = Color.fromARGB(alpha, 0, 0, 0));
-    _centred(canvas, bp.name, size.y * 0.2, 26, color: 0xFFE8D5A0);
-    _centred(canvas, DungeonGenerator.bundleName(bp), size.y * 0.2 + 32, 13);
-    canvas.restore();
+    final art = game.hudArt;
+    final w = math.min(
+      size.x * .6,
+      math.max(280.0, HudArt.textWidth(bp.name.toUpperCase(), 21) + 150),
+    );
+    const h = 76.0;
+    art.draw(
+      canvas,
+      'title:${bp.name}',
+      Size(w, h),
+      Offset(size.x / 2 - w / 2, size.y * 0.17),
+      (c, s) => HudArt.drawBanner(
+        c,
+        s,
+        art.skin,
+        bp.name,
+        DungeonGenerator.bundleName(bp),
+      ),
+      opacity: opacity,
+      text: true,
+    );
   }
 
   /// Boss intro: black bars, the name, and for superbosses a slow build-up.
@@ -128,9 +288,17 @@ class Hud extends PositionComponent {
   }
 
   void _bossBar(Canvas canvas, Enemy boss, double width) {
-    final w = math.min(300.0, width * 0.33), x = width / 2 - w / 2;
-    _bar(canvas, x, 20, w, 12, boss.hp / boss.maxHp, 0xFFC0402A);
-    _centred(canvas, boss.type.name, 2, 13, color: 0xFFE8D5A0);
+    final art = game.hudArt;
+    final w = math.min(320.0, width * 0.34), x = width / 2 - w / 2;
+    _bar(
+      canvas,
+      Rect.fromLTWH(x, 24, w, 12),
+      boss.hp / boss.maxHp,
+      const Color(0xFFB8261E),
+    );
+    art.icon(canvas, UiIcon.skull, Offset(x - 14, 30), 26);
+    art.icon(canvas, UiIcon.skull, Offset(x + w + 14, 30), 26);
+    _centred(canvas, boss.type.name, 4, 14, color: 0xFFFFD36B);
   }
 
   /// Arrows at the screen edge: red to the last enemies, gold to the exit.
@@ -172,31 +340,6 @@ class Hud extends PositionComponent {
     }
   }
 
-  void _bar(
-    Canvas canvas,
-    double x,
-    double y,
-    double w,
-    double h,
-    double f,
-    int color, {
-    double ghost = 0,
-  }) {
-    _paint.color = const Color(0xFFB89B5E);
-    canvas.drawRect(Rect.fromLTWH(x - 2, y - 2, w + 4, h + 4), _paint);
-    _paint.color = const Color(0xFF15100D);
-    canvas.drawRect(Rect.fromLTWH(x - 1, y - 1, w + 2, h + 2), _paint);
-    if (ghost > f) {
-      _paint.color = const Color(0xFFE8C060);
-      canvas.drawRect(Rect.fromLTWH(x, y, w * ghost.clamp(0, 1), h), _paint);
-    }
-    final fill = w * f.clamp(0, 1);
-    _paint.color = Color(color);
-    canvas.drawRect(Rect.fromLTWH(x, y, fill, h), _paint);
-    _paint.color = const Color(0x40FFFFFF);
-    canvas.drawRect(Rect.fromLTWH(x, y, fill, h * 0.35), _paint);
-  }
-
   void _centred(
     Canvas canvas,
     String s,
@@ -212,22 +355,20 @@ class Hud extends PositionComponent {
       _layout(s, fs, 0xFFF2E6C9).paint(canvas, Offset(x, y));
 
   /// Text layout is expensive, so finished layouts are reused.
-  TextPainter _layout(String s, double fs, int color) {
+  TextPainter _layout(String s, double fs, int color, {bool shadow = true}) {
     if (_texts.length > 60) _texts.clear();
-    return _texts['$s|$fs|$color'] ??= TextPainter(
+    return _texts['$s|$fs|$color|$shadow'] ??= TextPainter(
       text: TextSpan(
         text: s,
         style: TextStyle(
+          fontFamily: UiFont.pixel,
           color: Color(color),
           fontSize: fs,
-          fontWeight: FontWeight.bold,
-          shadows: const [
-            Shadow(
-              offset: Offset(1, 1),
-              blurRadius: 2,
-              color: Color(0xFF000000),
-            ),
-          ],
+          fontWeight: FontWeight.w700,
+          fontVariations: UiFont.pixelWeight(FontWeight.w700),
+          shadows: shadow
+              ? const [Shadow(offset: Offset(1, 1), color: Color(0xFF000000))]
+              : null,
         ),
       ),
       textDirection: TextDirection.ltr,

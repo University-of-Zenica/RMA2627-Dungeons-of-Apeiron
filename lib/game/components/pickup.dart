@@ -2,36 +2,73 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flame/events.dart';
 
 import '../apeiron_game.dart';
 import '../art/game_art.dart';
 import '../combat/progression.dart';
 
-/// Loot lying on the floor; collected by walking over it.
-class Pickup extends PositionComponent with HasGameReference<ApeironGame> {
-  Pickup({required this.drop, required Vector2 at})
-    : super(
-        position: at,
-        size: Vector2.all(14),
-        anchor: Anchor.center,
-        priority: -300,
-      );
+/// Loot lying on the floor; collected by walking over it. A tap shows
+/// what it is.
+class Pickup extends PositionComponent
+    with HasGameReference<ApeironGame>, TapCallbacks {
+  Pickup({
+    required this.drop,
+    required Vector2 at,
+    this.shareId,
+    bool dropped = false,
+  }) : _armed = !dropped,
+       super(
+         position: at,
+         size: Vector2.all(14),
+         anchor: Anchor.center,
+         priority: -300,
+       );
 
   final LootDrop drop;
+
+  /// Co-op: set for an item only one player may take; the host decides who.
+  final String? shareId;
   double _t = 0;
+  double _claimWait = 0;
+
+  /// A dropped item waits until the hero has stepped away from it.
+  bool _armed;
+
+  /// Fingers are big: taps count well around the little sprite.
+  @override
+  bool containsLocalPoint(Vector2 point) =>
+      (point - size / 2).length2 <= 20 * 20;
+
+  @override
+  void onTapDown(TapDownEvent event) {
+    game.onInspect?.call(drop);
+    event.continuePropagation = false;
+  }
 
   @override
   void update(double dt) {
     _t += dt;
+    _claimWait = math.max(0, _claimWait - dt);
     _check();
     super.update(dt);
   }
 
   void _check() {
     if (game.player.isDead) return;
-    if (game.player.position.distanceTo(position) <= 18) {
-      if (game.collect(drop)) removeFromParent();
+    final d = game.player.position.distanceTo(position);
+    if (!_armed) {
+      _armed = d > 28;
+      return;
     }
+    if (d > 18) return;
+    if (shareId == null) {
+      if (game.collect(drop)) removeFromParent();
+      return;
+    }
+    // Ask once in a while, not every frame, until the host answers.
+    if (_claimWait > 0) return;
+    if (game.claimShared(this)) _claimWait = 1.5;
   }
 
   @override

@@ -112,7 +112,12 @@ const kBossMoves = <String, List<List<BossMove>>>{
 /// A boss: cycles through its move list, every move announced by a wind-up,
 /// and gets faster with a new list at each threshold.
 class Boss extends Enemy {
-  Boss({required super.type, required super.start, super.difficulty});
+  Boss({
+    required super.type,
+    required super.start,
+    super.difficulty,
+    super.partyScale,
+  });
 
   int _next = 0;
   int _fired = 0;

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 
+import '../../ui/fonts.dart';
 import '../apeiron_game.dart';
 import '../art/sfx.dart';
 import '../combat/enemy_types.dart';
@@ -138,7 +139,9 @@ class Fx extends Component {
         style: TextStyle(
           color: Color(color),
           fontSize: size,
-          fontWeight: FontWeight.w900,
+          fontFamily: UiFont.pixel,
+          fontWeight: FontWeight.w700,
+          fontVariations: UiFont.pixelWeight(FontWeight.w700),
           shadows: const [
             Shadow(offset: Offset(1, 1), color: Color(0xFF000000)),
             Shadow(offset: Offset(-1, 0), color: Color(0xFF000000)),

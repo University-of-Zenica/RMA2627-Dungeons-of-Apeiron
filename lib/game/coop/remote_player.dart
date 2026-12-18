@@ -1,17 +1,21 @@
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle;
 
 import '../art/game_art.dart';
 import '../combat/enemy_types.dart';
+import '../../ui/fonts.dart';
 import '../components/player.dart';
 import '../components/projectile.dart';
 
-/// The co-op partner as seen on this client: a disc moved by network
-/// updates. Damage dealt to it is forwarded to the partner's own client.
+/// A co-op partner as seen on this client, moved by network updates. Damage
+/// dealt to it is forwarded to the partner's own client.
 class RemotePlayer extends PositionComponent implements Damageable {
-  RemotePlayer({required this.onDamage})
+  RemotePlayer({required this.slot, required this.onDamage})
     : super(size: Vector2.all(Player.radius * 2), anchor: Anchor.center);
+
+  final int slot;
 
   /// Sends the hit to the partner (raw damage and effect).
   final void Function(int raw, HitEffect effect) onDamage;
@@ -22,15 +26,24 @@ class RemotePlayer extends PositionComponent implements Damageable {
   int maxHp = 100;
   bool dead = false;
 
+  /// Hero class name (`warrior`, `mage`...), picks the sprite.
+  String heroClass = 'warrior';
+  String name = '';
+
   /// Hidden while the partner is in another room.
   bool visible = false;
+
+  /// The partner left the session.
+  bool gone = false;
   double _invulnerable = 0;
   double _t = 0;
   bool _moving = false;
   bool _flip = false;
+  TextPainter? _label;
+  String _labelText = '';
 
   @override
-  bool get isDead => dead || !visible;
+  bool get isDead => dead || !visible || gone;
 
   @override
   bool takeDamage(int raw, {HitEffect effect = HitEffect.none}) {
@@ -48,6 +61,8 @@ class RemotePlayer extends PositionComponent implements Damageable {
     required int maxHp,
     required int color,
     required bool dead,
+    String? heroClass,
+    String? name,
   }) {
     final first = !visible;
     netPosition.setValues(x, y);
@@ -56,7 +71,9 @@ class RemotePlayer extends PositionComponent implements Damageable {
     this.maxHp = maxHp;
     this.color = Color(color);
     this.dead = dead;
-    visible = true;
+    if (heroClass != null) this.heroClass = heroClass;
+    if (name != null) this.name = name;
+    visible = !gone;
   }
 
   @override
@@ -75,10 +92,20 @@ class RemotePlayer extends PositionComponent implements Damageable {
 
   @override
   void render(Canvas canvas) {
-    if (!visible || dead) return;
+    if (!visible || gone) return;
     final c = Offset(size.x / 2, size.y / 2);
+    if (dead) {
+      // A faint gravestone-grey marker where the partner fell.
+      canvas.drawOval(
+        Rect.fromCenter(center: c + const Offset(0, 6), width: 22, height: 9),
+        Paint()..color = const Color(0x66000000),
+      );
+      _drawName(canvas, c, faded: true);
+      return;
+    }
+    final base = GameArt.heroSprites[heroClass] ?? 'knight_m';
     final frames = GameArt.ready
-        ? GameArt.character('knight_f', moving: _moving)
+        ? GameArt.character(base, moving: _moving)
         : null;
     if (frames != null) {
       final feet = Offset(c.dx, c.dy + Player.radius + 2);
@@ -113,6 +140,28 @@ class RemotePlayer extends PositionComponent implements Damageable {
       Rect.fromLTWH(0, -7, w * (hp / maxHp).clamp(0, 1), 3),
       Paint()..color = const Color(0xFF4FA05A),
     );
+    _drawName(canvas, c);
+  }
+
+  void _drawName(Canvas canvas, Offset c, {bool faded = false}) {
+    if (name.isEmpty) return;
+    final key = '$name|$faded';
+    if (_label == null || _labelText != key) {
+      _labelText = key;
+      _label = TextPainter(
+        text: TextSpan(
+          text: name,
+          style: TextStyle(
+            fontFamily: UiFont.pixel,
+            fontSize: 6,
+            color: Color(faded ? 0x78E8DCC0 : 0xE6E8DCC0),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+    }
+    final label = _label!;
+    label.paint(canvas, Offset(c.dx - label.width / 2, -16));
   }
 }
 

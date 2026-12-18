@@ -49,28 +49,25 @@ class ShopActions {
     _save(_hero.copyWith(tint: id));
   }
 
-  /// Buys an interface skin and puts it on. Returns an error message or null.
+  /// Buys an interface skin for the whole account (paid with the selected
+  /// hero's Aperon) and puts it on. Returns an error message or null.
   String? buySkin(UiSkin skin) => _ring(_buySkin(skin));
 
   String? _buySkin(UiSkin skin) {
     final h = _hero;
-    if (h.ownedSkins.contains(skin.id) || skin.price == 0) {
-      return 'Already owned.';
-    }
+    final owned = ref.read(rosterProvider).ownedSkins;
+    if (owned.contains(skin.id) || skin.price == 0) return 'Already owned.';
     if (h.aperon < skin.price) return 'Not enough Aperon.';
-    _save(
-      h.copyWith(
-        aperon: h.aperon - skin.price,
-        ownedSkins: [...h.ownedSkins, skin.id],
-        uiSkin: skin.id,
-      ),
-    );
+    _save(h.copyWith(aperon: h.aperon - skin.price));
+    ref
+        .read(rosterProvider.notifier)
+        .setSkins(skin: skin.id, owned: [...owned, skin.id]);
     return null;
   }
 
   void selectSkin(String id) {
     Sfx.play('equip', volume: .6);
-    _save(_hero.copyWith(uiSkin: id));
+    ref.read(rosterProvider.notifier).setSkins(skin: id);
   }
 
   /// Buys [item] and puts it on (unless a paused run keeps the old gear).
@@ -171,7 +168,12 @@ class ShopActions {
 
 final shopActionsProvider = Provider<ShopActions>(ShopActions.new);
 
-/// The interface skin of the selected hero; oakwood without a hero.
+/// The account's interface skin; dungeon stone without a hero.
 final uiSkinProvider = Provider<UiSkin>(
   (ref) => skinById(ref.watch(characterProvider)?.uiSkin),
+);
+
+/// Menu skins the account owns (shared by all heroes).
+final ownedSkinsProvider = Provider<List<String>>(
+  (ref) => ref.watch(rosterProvider).ownedSkins,
 );

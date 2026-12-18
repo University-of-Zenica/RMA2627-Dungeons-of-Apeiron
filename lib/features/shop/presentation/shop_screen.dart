@@ -280,20 +280,23 @@ class _SkinsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hero = ref.watch(characterProvider)!;
+    final owned = ref.watch(ownedSkinsProvider);
     final actions = ref.read(shopActionsProvider);
     return _Shelf(
       children: [
         for (final skin in kUiSkins)
           _ShopCard(
             name: skin.name,
-            subtitle: skin.price == 0 ? 'Starting skin' : 'Menu & HUD skin',
+            subtitle: skin.price == 0
+                ? 'Starting skin'
+                : 'Menu & HUD skin, for all heroes',
             rarity: Rarity.ofAperon(skin.price),
             selected: hero.uiSkin == skin.id,
             picture: Tooltip(
               message: skin.blurb,
               child: SkinPreview(skin, width: 132, height: 92),
             ),
-            action: skin.price == 0 || hero.ownedSkins.contains(skin.id)
+            action: skin.price == 0 || owned.contains(skin.id)
                 ? _owned(
                     active: hero.uiSkin == skin.id,
                     onEquip: () => actions.selectSkin(skin.id),
@@ -613,7 +616,7 @@ class _HistoryTab extends ConsumerStatefulWidget {
 }
 
 class _HistoryTabState extends ConsumerState<_HistoryTab> {
-  late Future<List<PaymentRecord>> _future = _load();
+  late final Future<List<PaymentRecord>> _future = _load();
 
   Future<List<PaymentRecord>> _load() => ref
       .read(paymentGatewayProvider)
@@ -678,19 +681,8 @@ class _HistoryTabState extends ConsumerState<_HistoryTab> {
                           ],
                         ),
                       ),
-                      if (r.status == PaymentStatus.succeeded)
-                        PlankButton(
-                          label: 'Refund',
-                          height: 32,
-                          onPressed: () async {
-                            final error = await ref
-                                .read(shopActionsProvider)
-                                .refund(r);
-                            if (!context.mounted) return;
-                            setState(() => _future = _load());
-                            toastApeiron(context, error ?? 'Refund simulated.');
-                          },
-                        ),
+                      // Refunds come back once real payments do; the
+                      // gateway keeps ShopActions.refund for that.
                     ],
                   ),
                 ),

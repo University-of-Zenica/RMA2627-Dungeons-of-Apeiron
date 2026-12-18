@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import '../game/art/game_art.dart';
 import '../game/generation/dungeon_generator.dart';
 import '../game/world/room_painter.dart';
+import 'skin.dart';
 
 /// A real dungeon room, baked by the same painter as the game, so the menus
 /// sit in the very place the player is about to enter.
@@ -61,16 +62,71 @@ class DungeonScene {
 /// Paints [scene] to cover the screen, drifting slowly, with flickering
 /// torchlight and the dungeon's darkness.
 class DungeonScenePainter extends CustomPainter {
-  DungeonScenePainter(this.scene, this.time) : super(repaint: time);
+  DungeonScenePainter(this.scene, this.time, {this.skin = kStoneSkin})
+    : super(repaint: time);
 
   final DungeonScene scene;
   final ValueNotifier<double> time;
 
+  /// The menu skin recolours the stone: warm oak, pale marble, icy frost.
+  final UiSkin skin;
+
   static final _blit = Paint()..filterQuality = FilterQuality.none;
+
+  /// Pan speed in screen pixels per second, and the rest at either end.
+  static const _speed = 9.0, _rest = 4.0;
+
+  /// Where the slow pan is after [t] seconds, 0 to 1. Constant speed with a
+  /// still pause at each end: a sine slowed to a crawl near its turns and,
+  /// snapped to whole pixels, stuttered.
+  static double panAt(double t, double spare) {
+    if (spare <= 0) return 0;
+    final travel = spare / _speed;
+    final cycle = 2 * (travel + _rest);
+    final u = t % cycle;
+    if (u < _rest) return 0;
+    if (u < _rest + travel) return (u - _rest) / travel;
+    if (u < 2 * _rest + travel) return 1;
+    return 1 - (u - 2 * _rest - travel) / travel;
+  }
+
+  static List<double> _matrix(double sat, List<double> mul, double add) {
+    const lr = .2126, lg = .7152, lb = .0722;
+    List<double> row(int i) => [
+      (lr * (1 - sat) + (i == 0 ? sat : 0)) * mul[i],
+      (lg * (1 - sat) + (i == 1 ? sat : 0)) * mul[i],
+      (lb * (1 - sat) + (i == 2 ? sat : 0)) * mul[i],
+      0,
+      add,
+    ];
+    return [...row(0), ...row(1), ...row(2), 0, 0, 0, 1, 0];
+  }
+
+  /// Colour grading of the stone for each skin (none for dungeon stone).
+  static ColorFilter? filterFor(UiSkin skin) => switch (skin.id) {
+    'wood' => ColorFilter.matrix(_matrix(.5, const [1.12, .9, .66], 4)),
+    'marble' => ColorFilter.matrix(_matrix(.2, const [1.3, 1.25, 1.12], 34)),
+    'frost' => ColorFilter.matrix(_matrix(.45, const [.82, .98, 1.25], 6)),
+    _ => null,
+  };
+
+  /// The darkness over the room, in the skin's mood.
+  Color _ambient() => switch (skin.id) {
+    'wood' => scene.ambient.withValues(red: .09, green: .05, blue: .02),
+    'marble' => Color.fromARGB(
+      (scene.ambient.a * 255 * .55).round(),
+      0x2E,
+      0x27,
+      0x1D,
+    ),
+    'frost' => scene.ambient.withValues(red: .02, green: .05, blue: .12),
+    _ => scene.ambient,
+  };
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = time.value;
+    final light = skin.id == 'stone' ? scene.light : skin.glow;
     final img = scene.image;
     final iw = img.width.toDouble(), ih = img.height.toDouble();
     // Whole art pixels, at least as big as in the dungeon, a bit wider than
@@ -80,20 +136,24 @@ class DungeonScenePainter extends CustomPainter {
     final cover = math.max(size.width * 1.12 / iw, size.height / ih);
     final k = math.max(game, cover.ceilToDouble());
     final spareX = iw * k - size.width, spareY = ih * k - size.height;
-    final dx = -(spareX * (.5 + .5 * math.sin(t * .035))).roundToDouble();
-    final dy = -(spareY * .5).roundToDouble();
+    // Snap to device pixels (not logical ones) so the pan stays smooth.
+    final dpr =
+        ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
+    double snap(double v) => (v * dpr).roundToDouble() / dpr;
+    final dx = -snap(spareX * panAt(t, spareX));
+    final dy = -snap(spareY * .5);
     canvas.save();
     canvas.translate(dx, dy);
     canvas.drawImageRect(
       img,
       Rect.fromLTWH(0, 0, iw, ih),
       Rect.fromLTWH(0, 0, iw * k, ih * k),
-      _blit,
+      _blit..colorFilter = filterFor(skin),
     );
     // Darkness with holes where the torches burn.
     final room = Rect.fromLTWH(0, 0, iw * k, ih * k);
     canvas.saveLayer(room, Paint());
-    canvas.drawRect(room, Paint()..color = scene.ambient);
+    canvas.drawRect(room, Paint()..color = _ambient());
     for (final (i, l) in scene.lights.indexed) {
       final flicker =
           1 + .06 * math.sin(t * 7 + i * 1.7) * math.sin(t * 3.1 + i);
@@ -121,29 +181,34 @@ class DungeonScenePainter extends CustomPainter {
         Paint()
           ..blendMode = BlendMode.plus
           ..shader = ui.Gradient.radial(at, r, [
-            scene.light.withValues(alpha: .28),
-            scene.light.withValues(alpha: 0),
+            light.withValues(alpha: .28),
+            light.withValues(alpha: 0),
           ]),
       );
     }
     canvas.restore();
     // Dim the middle a little so the boards read, darker towards the edges.
     final full = Offset.zero & size;
-    canvas.drawRect(full, Paint()..color = const Color(0x40000000));
+    final pale = skin.isLight;
+    canvas.drawRect(
+      full,
+      Paint()..color = Color(pale ? 0x20000000 : 0x40000000),
+    );
     canvas.drawRect(
       full,
       Paint()
         ..shader = ui.Gradient.radial(
           full.center,
           full.longestSide * .65,
-          const [Color(0x00000000), Color(0xC0000000)],
+          [const Color(0x00000000), Color(pale ? 0x90000000 : 0xC0000000)],
           const [.45, 1],
         ),
     );
   }
 
   @override
-  bool shouldRepaint(DungeonScenePainter old) => old.scene != scene;
+  bool shouldRepaint(DungeonScenePainter old) =>
+      old.scene != scene || old.skin != skin;
 }
 
 /// Shared clock for animated pixel scenes in the menus (seconds).
@@ -155,10 +220,14 @@ class _MenuClock extends ValueNotifier<double> {
   int _users = 0;
   Ticker? _ticker;
 
+  /// [vsync] is not used for the ticker: a ticker borrowed from the first
+  /// screen was muted (or went away) with that screen while others still
+  /// drew with this clock, freezing them.
   void attach(TickerProvider vsync) {
     if (_users++ == 0) {
-      _ticker = vsync.createTicker(
+      _ticker = Ticker(
         (_) => value = _watch.elapsedMicroseconds / 1e6,
+        debugLabel: 'menuClock',
       )..start();
     }
   }

@@ -113,12 +113,6 @@ class _SettingsState extends ConsumerState<_Settings> {
           icon: UiIcon.gear,
           onPressed: () => showLayoutEditor(context),
         ),
-        if (widget.inRun)
-          Text(
-            'Control changes apply from your next run.',
-            textAlign: TextAlign.center,
-            style: UiText.dim(context.skin),
-          ),
       ],
     };
     return Column(
@@ -197,42 +191,28 @@ class _SliderRowState extends State<_SliderRow> {
             ),
           ),
           Expanded(
-            child: SliderTheme(
-              data: SliderThemeData(
-                trackHeight: 8,
-                activeTrackColor: s.trim,
-                inactiveTrackColor: Colors.black.withValues(alpha: .55),
-                thumbColor: s.trimLight,
-                overlayColor: s.trim.withValues(alpha: .18),
-                showValueIndicator: ShowValueIndicator.never,
-                tickMarkShape: SliderTickMarkShape.noTickMark,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 11,
-                  elevation: 4,
-                ),
-              ),
-              child: Slider(
-                value: value.clamp(widget.min, widget.max),
-                min: widget.min,
-                max: widget.max,
-                divisions: widget.divisions,
-                onChanged: (v) {
-                  if (widget.live) {
-                    widget.onChanged(v);
-                  } else {
-                    setState(() => _dragging = v);
-                  }
-                },
-                onChangeEnd: (v) {
-                  if (!widget.live) {
-                    setState(() => _dragging = null);
-                    widget.onChanged(v);
-                  }
-                  widget.onChangeEnd?.call(v);
-                },
-              ),
+            child: PixelSlider(
+              value: value.clamp(widget.min, widget.max),
+              min: widget.min,
+              max: widget.max,
+              divisions: widget.divisions,
+              onChanged: (v) {
+                if (widget.live) {
+                  widget.onChanged(v);
+                } else {
+                  setState(() => _dragging = v);
+                }
+              },
+              onChangeEnd: (v) {
+                if (!widget.live) {
+                  setState(() => _dragging = null);
+                  widget.onChanged(v);
+                }
+                widget.onChangeEnd?.call(v);
+              },
             ),
           ),
+          const SizedBox(width: 8),
           SizedBox(
             width: 48,
             child: Text(

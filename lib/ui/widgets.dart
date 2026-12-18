@@ -307,7 +307,11 @@ class _ApeironBackdropState extends State<ApeironBackdrop>
           RepaintBoundary(
             child: CustomPaint(
               size: Size.infinite,
-              painter: DungeonScenePainter(DungeonScene.current!, _time),
+              painter: DungeonScenePainter(
+                DungeonScene.current!,
+                _time,
+                skin: s,
+              ),
             ),
           )
         else if (ApeironBackdrop.animated)
@@ -324,7 +328,7 @@ class _ApeironBackdropState extends State<ApeironBackdrop>
                       Opacity(opacity: fade, child: child),
                   child: CustomPaint(
                     size: Size.infinite,
-                    painter: DungeonScenePainter(scene, _time),
+                    painter: DungeonScenePainter(scene, _time, skin: s),
                   ),
                 );
               },
@@ -1594,8 +1598,11 @@ class ApeironDialog extends StatelessWidget {
                 ),
               ),
             ),
+            // heightFactor keeps the Align as tall as the banner; without it
+            // the Stack fills the screen and the board sticks to the top.
             Align(
               alignment: Alignment.topCenter,
+              heightFactor: 1,
               child: TitleBanner(
                 title: title,
                 upper: false,
@@ -1808,4 +1815,122 @@ class _TogglePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TogglePainter old) => old.t != t || old.skin != skin;
+}
+
+/// A stepped slider on the pixel grid: a framed well of notches that light
+/// up to the knob. Snaps to [divisions] steps (20 when not given).
+class PixelSlider extends StatefulWidget {
+  const PixelSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.onChangeEnd,
+    this.min = 0,
+    this.max = 1,
+    this.divisions,
+  });
+  final double value, min, max;
+  final int? divisions;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
+
+  @override
+  State<PixelSlider> createState() => _PixelSliderState();
+}
+
+class _PixelSliderState extends State<PixelSlider> {
+  static const _height = 30.0;
+  int get _steps => widget.divisions ?? 20;
+  double _last = double.nan;
+
+  double _fraction(double v) => widget.max == widget.min
+      ? 0
+      : ((v - widget.min) / (widget.max - widget.min)).clamp(0, 1);
+
+  void _drag(double dx, double width) {
+    const r = _height / 2;
+    final f = ((dx - r) / math.max(1, width - 2 * r)).clamp(0.0, 1.0);
+    final snapped = (f * _steps).round() / _steps;
+    final v = widget.min + snapped * (widget.max - widget.min);
+    if (v == _last) return;
+    _last = v;
+    widget.onChanged(v);
+  }
+
+  void _end() {
+    if (!_last.isNaN) widget.onChangeEnd?.call(_last);
+    Sfx.play('click', volume: .35);
+    _last = double.nan;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final w = box.maxWidth.isFinite ? box.maxWidth : 200.0;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => _drag(d.localPosition.dx, w),
+        onTapUp: (_) => _end(),
+        onHorizontalDragStart: (d) => _drag(d.localPosition.dx, w),
+        onHorizontalDragUpdate: (d) => _drag(d.localPosition.dx, w),
+        onHorizontalDragEnd: (_) => _end(),
+        child: CustomPaint(
+          size: Size(w, _height),
+          painter: Pixelated(
+            _SliderPainter(context.skin, _fraction(widget.value), _steps),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _SliderPainter extends CustomPainter {
+  _SliderPainter(this.skin, this.t, this.steps);
+  final UiSkin skin;
+  final double t;
+  final int steps;
+
+  static const _lit = Color(0xFFE08A2C);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.height / 2;
+    final track = Rect.fromLTRB(r * .4, r - 8, size.width - r * .4, r + 8);
+    UiPaint.inset(
+      canvas,
+      RRect.fromRectAndRadius(track, const Radius.circular(3)),
+      skin,
+    );
+    // Notches: never thinner than three interface pixels.
+    final well = track.deflate(6);
+    final shown = math.max(
+      1,
+      math.min(steps, (well.width / (kUiPixel * 3)).floor()),
+    );
+    final step = well.width / shown;
+    final lit = (t * shown).round();
+    final paint = Paint();
+    for (var i = 0; i < shown; i++) {
+      paint.color = i < lit
+          ? Color.lerp(_lit, const Color(0xFFFFD27A), i / shown)!
+          : const Color(0x33000000);
+      canvas.drawRect(
+        Rect.fromLTWH(
+          well.left + i * step + kUiPixel / 2,
+          well.top,
+          math.max(kUiPixel, step - kUiPixel),
+          well.height,
+        ),
+        paint,
+      );
+    }
+    final knob = Offset(r + (size.width - 2 * r) * t, r);
+    UiPaint.roundButton(canvas, knob, r - 2, skin);
+    UiPaint.gem(canvas, knob, r * .4, Color.lerp(skin.glow, _lit, .3)!);
+  }
+
+  @override
+  bool shouldRepaint(_SliderPainter old) =>
+      old.t != t || old.skin != skin || old.steps != steps;
 }

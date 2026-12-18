@@ -38,4 +38,37 @@ void main() {
     expect(h.uiSkin, 'wood');
     expect(h.ownedSkins, ['wood', 'stone']);
   });
+
+  group('menu skins belong to the account', () {
+    PlayerCharacter hero(String id, String worn, List<String> owned) =>
+        PlayerCharacter(
+          id: id,
+          name: id,
+          characterClass: CharacterClass.warrior,
+          country: 'Croatia',
+          uiSkin: worn,
+          ownedSkins: owned,
+        );
+
+    test('a skin bought by one hero is owned by all', () {
+      final roster = HeroRoster([
+        hero('a', 'marble', ['stone', 'marble']),
+        hero('b', 'stone', ['stone', 'frost']),
+      ], 'a');
+      expect(roster.ownedSkins, containsAll(['stone', 'marble', 'frost']));
+      final shared = roster.withSkins();
+      for (final h in shared.heroes) {
+        expect(h.uiSkin, 'marble');
+        expect(h.ownedSkins, containsAll(['stone', 'marble', 'frost']));
+      }
+    });
+
+    test('wearing a skin puts it on every hero', () {
+      final roster = HeroRoster([
+        hero('a', 'stone', ['stone', 'wood']),
+        hero('b', 'stone', ['stone']),
+      ], 'b').withSkins(skin: 'wood');
+      expect(roster.heroes.map((h) => h.uiSkin), everyElement('wood'));
+    });
+  });
 }

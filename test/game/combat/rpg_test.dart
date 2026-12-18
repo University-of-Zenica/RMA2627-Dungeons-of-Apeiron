@@ -1,6 +1,6 @@
 import 'package:dungeons_of_apeiron/features/character/domain/character_class.dart';
 import 'package:dungeons_of_apeiron/game/apeiron_game.dart';
-import 'package:dungeons_of_apeiron/game/combat/abilities.dart';
+import 'package:dungeons_of_apeiron/game/combat/skills.dart';
 import 'package:dungeons_of_apeiron/game/combat/attack_style.dart';
 import 'package:dungeons_of_apeiron/game/combat/gear.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,15 +8,34 @@ import 'package:flutter_test/flutter_test.dart';
 import '../game_helpers.dart';
 
 void main() {
-  test('ability rank rises every three levels and scales power', () {
-    expect(abilityRank(1), 1);
-    expect(abilityRank(3), 1);
-    expect(abilityRank(4), 2);
-    expect(abilityRank(7), 3);
-    final a = kAbilities[CharacterClass.warrior]!;
-    expect(rankedPower(a, 4), greaterThan(rankedPower(a, 1)));
-    expect(rankedCooldown(a, 40), closeTo(a.cooldown * 0.6, 1e-9));
-    expect(kAbilities.length, CharacterClass.values.length);
+  test('skill rank rises every three levels and scales power', () {
+    expect(skillRank(1), 1);
+    expect(skillRank(3), 1);
+    expect(skillRank(4), 2);
+    expect(skillRank(7), 3);
+    const a = Skill.whirlwind;
+    expect(skillPower(a, 4), greaterThan(skillPower(a, 1)));
+    expect(skillCooldown(a, 40), closeTo(a.cooldown * 0.6, 1e-9));
+  });
+
+  test('every weapon has its own skill and every class its own move', () {
+    final skills = {for (final w in kWeapons) skillOf(w.id, w.owner!)};
+    expect(skills.length, kWeapons.length);
+    expect(skills, containsAll(Skill.values));
+    expect(
+      CharacterClass.values.map(ClassMove.of).toSet().length,
+      CharacterClass.values.length,
+    );
+  });
+
+  test('later weapons are sidegrades, not several times stronger', () {
+    for (final c in CharacterClass.values) {
+      final list = kWeapons.where((w) => w.owner == c).toList();
+      final first = list.first.style!.dps;
+      for (final w in list) {
+        expect(w.style!.dps / first, lessThan(1.6), reason: w.name);
+      }
+    }
   });
 
   test('every class has 8 armors, 6 bought weapons, shared trinkets', () {
@@ -75,7 +94,7 @@ void main() {
     final hpBefore = game.enemies.map((e) => e.hp).reduce((a, b) => a + b);
     final mp = game.player.mp;
     expect(game.useAbility(), isTrue);
-    expect(game.player.mp, mp - kAbilities[CharacterClass.warrior]!.mpCost);
+    expect(game.player.mp, mp - Skill.whirlwind.mp);
     final hpAfter = game.enemies.fold(0, (a, e) => a + e.hp);
     expect(hpAfter, lessThan(hpBefore));
     expect(game.useAbility(), isFalse); // cooldown

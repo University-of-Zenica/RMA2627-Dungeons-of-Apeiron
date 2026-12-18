@@ -1,10 +1,12 @@
 import 'package:dungeons_of_apeiron/game/apeiron_game.dart';
+import 'package:dungeons_of_apeiron/game/components/side_stairs.dart';
 import 'package:dungeons_of_apeiron/game/combat/progression.dart';
 import 'package:dungeons_of_apeiron/game/combat/run_save.dart';
 import 'package:dungeons_of_apeiron/game/combat/utility_items.dart';
 import 'package:dungeons_of_apeiron/game/components/pickup.dart';
 import 'package:dungeons_of_apeiron/game/generation/dungeon_generator.dart';
 import 'package:dungeons_of_apeiron/game/generation/seeded_random.dart';
+import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../game_helpers.dart';
@@ -134,9 +136,10 @@ void main() {
     expect(game.roomIndex, idx);
     clearRoom(game);
     run(game, 0.1);
-    final portal = game.world.children.whereType<Trigger>().single;
+    final portal = game.world.children.whereType<SideStairs>().single;
     game.player.position.setFrom(portal.position);
-    run(game, 0.1);
+    // The stairwell takes a moment to grind open.
+    run(game, 1);
     expect(game.inSideRoom, isTrue);
     expect(game.blueprint.purpose, game.plan.room(idx).optional!.purpose);
 
@@ -144,5 +147,28 @@ void main() {
     leaveRoom(game);
     expect(game.inSideRoom, isFalse);
     expect(game.roomIndex, idx + 1);
+  });
+
+  testWidgets('a dropped item stays on the floor until the hero comes back', (
+    tester,
+  ) async {
+    final game = ApeironGame(seed: 3);
+    await startGame(tester, game);
+    final item = kUtilityItems.first;
+    game.bag.add(item);
+    expect(game.dropItem(item.id), isTrue);
+    expect(game.bag.countOf(item.id), 0);
+    run(game, 0.2);
+    final floor = game.world.children.whereType<Pickup>().single;
+    // Standing on it does not pick it straight back up.
+    game.player.position.setFrom(floor.position);
+    run(game, 0.3);
+    expect(game.bag.countOf(item.id), 0);
+    // Step away and back: taken.
+    game.player.position.add(Vector2(60, 0));
+    run(game, 0.1);
+    game.player.position.setFrom(floor.position);
+    run(game, 0.1);
+    expect(game.bag.countOf(item.id), 1);
   });
 }

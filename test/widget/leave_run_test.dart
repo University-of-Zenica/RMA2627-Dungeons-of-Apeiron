@@ -1,17 +1,22 @@
 import 'package:dungeons_of_apeiron/features/character/domain/character_class.dart';
 import 'package:dungeons_of_apeiron/features/dungeon/presentation/game_screen.dart';
 import 'package:dungeons_of_apeiron/game/apeiron_game.dart';
+import 'package:dungeons_of_apeiron/game/art/sfx.dart';
 import 'package:dungeons_of_apeiron/game/combat/run_save.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dungeons_of_apeiron/ui/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../game/game_helpers.dart';
 
 void main() {
+  ApeironBackdrop.animated = false;
+  // No sound hardware here; the players' event streams cannot be mocked.
+  Sfx.muted = true;
   late ProviderContainer box;
   late ApeironGame game;
   PlayerCharacter hero() => box.read(characterProvider)!;

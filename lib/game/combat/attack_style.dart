@@ -55,6 +55,32 @@ class ComboStep {
   /// Finishers stagger enemies and interrupt their attacks.
   final bool heavy;
 
+  ComboStep copyWith({
+    double? power,
+    double? cooldown,
+    double? reach,
+    double? halfArc,
+    double? knock,
+    double? lunge,
+    double? blast,
+    int? pierce,
+    int? shots,
+    int? heal,
+    bool? heavy,
+  }) => ComboStep(
+    power: power ?? this.power,
+    cooldown: cooldown ?? this.cooldown,
+    reach: reach ?? this.reach,
+    halfArc: halfArc ?? this.halfArc,
+    knock: knock ?? this.knock,
+    lunge: lunge ?? this.lunge,
+    blast: blast ?? this.blast,
+    pierce: pierce ?? this.pierce,
+    shots: shots ?? this.shots,
+    heal: heal ?? this.heal,
+    heavy: heavy ?? this.heavy,
+  );
+
   ComboStep scaled(double f) => ComboStep(
     power: power * f,
     cooldown: cooldown,
@@ -101,6 +127,20 @@ class AttackStyle {
   double get dps =>
       combo.fold(0.0, (a, s) => a + s.power * s.shots) /
       combo.fold(0.0, (a, s) => a + s.cooldown);
+
+  AttackStyle copyWith({
+    List<ComboStep>? combo,
+    double? aimRange,
+    WeaponTrait? trait,
+  }) => AttackStyle(
+    weapon: weapon,
+    combo: combo ?? this.combo,
+    aimRange: aimRange ?? this.aimRange,
+    shot: shot,
+    trait: trait ?? this.trait,
+    recolor: recolor,
+    id: id,
+  );
 
   /// The same weapon hitting [f] times as hard.
   AttackStyle scaled(double f) => AttackStyle(

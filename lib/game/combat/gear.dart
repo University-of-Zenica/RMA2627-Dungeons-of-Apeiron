@@ -253,20 +253,18 @@ const _h = CharacterClass.healer;
 const _red = 'weapon_red_magic_staff';
 const _green = 'weapon_green_magic_staff';
 
-/// Later weapons are different, not simply stronger: each class's weapons
-/// are brought to within a small step of its free weapon's damage per
-/// second (+4% per step up the list), so the choice is about the skill and
-/// the way it fights.
+/// Later weapons are different, not stronger: each class's weapons are
+/// brought to its free weapon's damage per second (fully upgraded), so the
+/// choice is about the skill and the way it fights. The skill tree
+/// (`upgrades.dart`) holds most of each weapon back until it is bought.
 List<GearItem> _sidegrades(List<GearItem> all) {
   final first = <CharacterClass, double>{};
-  final index = <CharacterClass, int>{};
   return [
     for (final w in all)
       () {
         final owner = w.owner!, style = w.style!;
-        final step = index[owner] = (index[owner] ?? -1) + 1;
         final base = first[owner] ??= _worth(style);
-        final f = base * (1 + .04 * step) / _worth(style);
+        final f = base / _worth(style);
         return GearItem(
           w.id,
           w.name,

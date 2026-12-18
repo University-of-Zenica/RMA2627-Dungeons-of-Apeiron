@@ -97,7 +97,8 @@ void main() {
       'hero': {'name': 'Old', 'class': 'tank', 'gold': 50, 'bestRoom': 9},
     });
     expect(r.active!.name, 'Old');
-    expect(r.active!.bestRoom, 9);
+    // Saved before the skill tree: the hero starts over.
+    expect(r.active!.bestRoom, 0);
     expect(r.active!.aperon, 0);
     expect(HeroRoster.fromUser(null).heroes, isEmpty);
   });

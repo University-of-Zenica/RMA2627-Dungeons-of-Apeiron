@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../game/combat/gear.dart';
 import '../../../game/combat/run_save.dart';
+import '../../../game/combat/upgrades.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../social/data/social_repository.dart';
 
@@ -86,9 +87,13 @@ class PlayerCharacter {
     this.run,
     this.coopRuns = const [],
     this.guildId,
+    this.upgrades = const HeroUpgrades(),
   });
 
   final String id;
+
+  /// Bought skill tree nodes and root levels.
+  final HeroUpgrades upgrades;
   final String name;
   final CharacterClass characterClass;
   final String country;
@@ -166,7 +171,9 @@ class PlayerCharacter {
     List<CoopRunSave>? coopRuns,
     String? guildId,
     bool clearGuild = false,
+    HeroUpgrades? upgrades,
   }) => PlayerCharacter(
+    upgrades: upgrades ?? this.upgrades,
     id: id,
     name: name,
     characterClass: characterClass,
@@ -204,6 +211,7 @@ class PlayerCharacter {
     'run': run?.toMap(),
     'coopRuns': [for (final c in coopRuns) c.toMap()],
     'guildId': guildId,
+    'trees': upgrades.toMap(),
   };
 
   /// Stone became the free skin after wood: heroes from before that keep
@@ -228,7 +236,27 @@ class PlayerCharacter {
     };
     final skins = _skins(m['uiSkin'] as String?, list('ownedSkins'));
     final coop = m['coopRuns'];
+    // Heroes saved before the skill tree start over: weapons and class moves
+    // work differently now (decided 2026-12-18). Name, class, looks, guild
+    // and skins stay; level, Aperon, records, gear and paused runs go.
+    if (m['trees'] == null) {
+      return PlayerCharacter(
+        id: m['id'] as String? ?? 'hero',
+        name: m['name'] as String? ?? 'Hero',
+        characterClass: CharacterClass.values.firstWhere(
+          (c) => c.name == m['class'],
+          orElse: () => CharacterClass.warrior,
+        ),
+        country: m['country'] as String? ?? 'Other',
+        tint: m['tint'] as String? ?? 'crimson',
+        ownedTints: list('ownedTints') ?? const ['crimson'],
+        uiSkin: skins.$1,
+        ownedSkins: skins.$2,
+        guildId: m['guildId'] as String?,
+      );
+    }
     return PlayerCharacter(
+      upgrades: HeroUpgrades.fromMap(m['trees']),
       id: m['id'] as String? ?? 'hero',
       name: m['name'] as String? ?? 'Hero',
       characterClass: CharacterClass.values.firstWhere(

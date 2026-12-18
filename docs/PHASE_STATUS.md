@@ -125,3 +125,13 @@ Left: phone playtest of all of the above.
 - Skills: each of the 35 weapons has its own skill (`lib/game/combat/skills.dart`, run by `lib/game/skill_caster.dart`); each class has one fixed move on the second button (Tumble, Shoulder Charge, Bulwark, Blink, Wisp Form) that takes on the weapon's element. New monster statuses: held, blinded, confused, marked, taunted, imprisoned. Partners see each other's skills; heals and cleansing work on whoever stands in them.
 - Weapons are sidegrades: each is within +4% per step of its class's free weapon in damage per second. Some weapons were renamed to fit their skills (Grinmaw, Bellhammer, Gravedigger, Anvil of the Deep, Reliquary Censer, Apprentice's Staff, Warden's Maul).
 Left: phone playtest and balance of the new skills; monster status marks are only drawn on the host in co-op.
+
+## Skill tree overhaul (design done 2026-12-18, not built yet)
+- Design: `docs/WEAPON_TREES.md` (the screen, shared rules, 35 weapon trees: every weapon starts basic and its features are unlocked) and `docs/ROOTS.md` (HP / Defence / Mana / Special roots; class moves start basic too). Paid with Aperon, permanent, locked while a run is paused; all heroes start over when it ships.
+- Next, one branch and PR each: 1. skill tree screen (`features/skills`) and saving unlocks on the hero, 2. weapon nodes changing gameplay (`gear.dart`, `skills.dart`, `skill_caster.dart`, `apeiron_game.dart`), 3. roots and class moves.
+
+## Who is working on what
+| Who | What | Branch |
+|---|---|---|
+| Toni | Skill tree overhaul (design done, building next) | `feat/skill-tree-design` |
+| Mario | Music | his own branch |

@@ -2,7 +2,7 @@
 
 2D top-down medieval fantasy roguelite dungeon crawler for Android, built with Flutter and Flame.
 Descend through an endless, seeded dungeon, beat a boss every tenth room and a superboss every
-fiftieth, spend what you earn on gear and take a friend along in 2-player co-op.
+fiftieth, spend what you earn on gear and take up to two friends along in co-op.
 
 ## Features
 - **Heroes:** up to 8 heroes per account, 5 classes (Warrior, Healer, Mage, Archer, Tank), each with
@@ -23,8 +23,12 @@ fiftieth, spend what you earn on gear and take a friend along in 2-player co-op.
   (global, country, guild).
 - **Shop:** hero colours for Aperon; Aperon packs and premium colours bought through a **sandbox mock
   payment gateway** (no real money; test cards and refunds supported).
-- **Co-op:** 2 players over Firebase Realtime Database, host-authoritative, joined with a
-  5-letter room code.
+- **Co-op:** up to 3 players over Firebase Realtime Database, host-authoritative, joined with a
+  5-letter room code. Monsters get 1.5x health and damage per extra player, gold is dropped for
+  everyone, items go to whoever reaches them first, fallen heroes spectate until a superboss falls,
+  and the host can resume a saved session with the same party.
+- **Test account:** `admin@gmail.com` / `123123123` (made on first login) has endless Aperon and a
+  god-mode switch in the dungeon.
 - **Presentation:** pixel-art sprites and animations, slash and hit effects, sound effects and an
   ambient loop.
 

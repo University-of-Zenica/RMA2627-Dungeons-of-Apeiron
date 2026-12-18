@@ -14,6 +14,7 @@
 | 9 | Multiplayer (2-player co-op) | ✅ Done (needs Realtime DB console setup) |
 | 10 | Polish and delivery | ✅ Done (phone playtest left) |
 | 11 | Endless dungeon, gear and Aperon | ✅ Done (phone playtest left) |
+| 12 | Co-op fixes, 3 players, saves and login | ✅ Done (two-phone playtest left) |
 
 ## Phase 0 audit (2026-12-05)
 - Folder was empty; new Flutter project created (`ba.apeiron.dungeons_of_apeiron`), git initialised.
@@ -93,3 +94,34 @@ Left: human playtest (difficulty, performance, co-op) and a release APK check on
 - Balance from a throwaway bot (reached room): starter gear 10-23, cheap gear 25-49, mid gear 35-70, best gear 78 and beyond.
 - Known limit: if the app is killed mid-run, the run continues from the last boss instead of being lost.
 Left: human playtest on a phone (difficulty, performance, co-op).
+
+## Phase 12 delivered (2026-12-15)
+- Co-op lag (7-8 s) and "guest cannot hurt monsters": every state update was its own Realtime DB write and they queued up faster than the network sent them, so guest hits arrived seconds late. `BundledTransport` now keeps one record per player (`coop/{code}/live/s0..s2`) with the latest state, unacknowledged events and acks; only one write is in flight, so delay stays near one round trip. Empty lists (no projectiles / last enemy) no longer break the guest's snapshot.
+- The partner is drawn with their own class sprite and name (was always a knight).
+- Up to 3 players (slot 0 host, 1-2 guests; slots claimed with a transaction). Monsters x1.5 health and damage per extra player (2.25x for three); a guest leaving lowers it for new rooms.
+- Loot: gold, hearts and blessings are dropped for every player; a utility item exists once and goes to whoever the host sees first. Guests can use the side-room portal and the merchant.
+- Falling in co-op: spectate the others (Next / Leave); a slain superboss revives everyone; when all have fallen the session and its save end. A partner silent for 15 s counts as gone.
+- Saves: at the same safe points as single player, every player stores `coopRuns` on their own hero (fallen heroes as fallen). Only the host sees the save in the Co-op screen and can resume it; only heroes who still hold it may join. A guest who leaves gives up their place; the host leaving keeps the save.
+- Login is kept between app starts (`AuthController.restore`). Heroes are also cached on the device (`CachedCharacterRepository`, newest copy wins, re-sent to Firestore), since a failed cloud save used to lose them.
+- Admin test account `admin@gmail.com` / `123123123`: created on first login, every hero has 999,999,999 Aperon, god-mode shield button in the dungeon.
+Left: playtest with two or three phones.
+
+## Playtest fixes and polish (2026-12-17)
+- Heroes lost on restart: Firestore only completes a write once the server confirms it, so offline (or with an unreachable database) the first save never finished and every later save, including the device copy, waited behind it forever. The device copy is now written at once on every change, and cloud saves give up after 10 s (`CachedCharacterRepository.saveLocal`, test `a cloud save that never answers...`).
+- Music stopped for good after the first sound: every audio player asked Android for full audio focus, so each effect took it from the music player and the system stopped it. All players now share the output (`AudioContextConfigFocus.mixWithOthers`); the music is paused by hand when the app is in the background. New title theme (`music/title.m4a`) plays on every menu screen.
+- Admin heroes count as having reached room 200 (`kAdminBestRoom`), so room-locked gear can be tested; the admin is kept off the leaderboard.
+- Interface look: the menus and HUD are drawn on the dungeon's pixel grid (`lib/ui/pixel.dart`, `kUiPixel` = 3 logical px; HUD pieces baked at low resolution, lettering stays sharp) with bolder outlines and trims, and every menu sits in front of a real dungeon room baked by the game's own `RoomPainter`, lit by flickering torches (`lib/ui/dungeon_backdrop.dart`).
+- Side rooms: the blue orb is now a stone stairwell that grinds open, with braziers, pulsing runes and rising light (`side_stairs.dart`).
+- Items: hold a belt slot (or Drop in the bag) to drop one at your feet; it is only picked up again after stepping away. Tapping loot on the floor shows a card with what it does. Dropped items are local to the player in co-op.
+- Settings: Sound / Interface / Controls tabs. Menu size (85-125 %), button size, left-handed layout, screen shake, vibration on hit, and a drag-to-arrange editor for the attack, ability and dodge buttons (`ui_settings.dart`, `layout_editor.dart`). Control changes apply from the next run.
+- Launcher icon: pixel art made in code (`tool/gen_icon.dart`), an open door spilling torchlight with eyes in the dark; adaptive icon for Android 8+. Alternatives in `art_src/icon/`.
+Left: phone playtest of all of the above.
+
+## Pixel interface and weapon skills (2026-12-17)
+- Saving: when the cloud refuses or cannot be reached on a new account, heroes are still kept on the phone (they used to be lost; test `heroes survive a restart when the cloud refuses everything`). Heroes are saved in Firestore (`users/{uid}`), which needs its own rules besides the Realtime Database's.
+- Text: Pixelify Sans (OFL, `assets/fonts/`) for all small text; big titles stay Cinzel but are drawn on the interface pixel grid with a solid outline and three bands of gold (`GoldTitle`, HUD banners).
+- Icons: every interface icon is baked onto a 16 x 16 pixel grid with a dark outline (`UiIcons.paint`). The Enter Dungeon panel is built from the game's own wall, door and torch sprites (`DungeonGatePainter`).
+- Generated art: any PNG in `assets/images/gen/` replaces the built-in art of that name (`GenArt`); the list of everything to make is `docs/SPRITE_LIST.md`.
+- Skills: each of the 35 weapons has its own skill (`lib/game/combat/skills.dart`, run by `lib/game/skill_caster.dart`); each class has one fixed move on the second button (Tumble, Shoulder Charge, Bulwark, Blink, Wisp Form) that takes on the weapon's element. New monster statuses: held, blinded, confused, marked, taunted, imprisoned. Partners see each other's skills; heals and cleansing work on whoever stands in them.
+- Weapons are sidegrades: each is within +4% per step of its class's free weapon in damage per second. Some weapons were renamed to fit their skills (Grinmaw, Bellhammer, Gravedigger, Anvil of the Deep, Reliquary Censer, Apprentice's Staff, Warden's Maul).
+Left: phone playtest and balance of the new skills; monster status marks are only drawn on the host in co-op.

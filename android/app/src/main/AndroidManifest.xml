@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Firebase login, saves, leaderboards and co-op need the network. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Dungeons of Apeiron"
         android:name="${applicationName}"

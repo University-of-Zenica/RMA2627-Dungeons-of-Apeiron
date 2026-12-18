@@ -620,7 +620,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
   void _playMusic() {
     if (inShop) {
       Music.play(Music.roomTrack(roomIndex + 1));
-    } else if (inSideRoom || !blueprint.purpose.isBoss) {
+    } else if (inSideRoom) {
+      Music.play(Music.sideTrack);
+    } else if (!blueprint.purpose.isBoss) {
       Music.play(Music.roomTrack(roomIndex));
     } else if (blueprint.purpose == RoomPurpose.superboss) {
       Music.play(Music.superTrack(roomIndex));
@@ -1465,7 +1467,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       ..ring(player.position, 130, 0xFFFFB040, life: 0.8, width: 12)
       ..burst(player.position, 0xFFFFD070, count: 40, speed: 200, gravity: -80)
       ..text(player.position, 'Death denied', 0xFFFFD870, size: 16);
-    Sfx.play('levelup');
+    Sfx.play('deathdenied');
     _shockwave(130, 1);
     return back;
   }
@@ -2050,7 +2052,7 @@ class ApeironGame extends FlameGame with KeyboardEvents {
       ..ring(player.position, 110, 0xFFFFE8A0, life: 0.9, width: 12)
       ..burst(player.position, 0xFFFFE070, count: 36, gravity: -120)
       ..text(player.position, 'Revived', 0xFFFFE870, size: 16);
-    Sfx.play('levelup');
+    Sfx.play('revive');
     onRevived?.call();
   }
 
@@ -2233,7 +2235,9 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     room.unlockDoors();
     Sfx.play('door');
     if (blueprint.waves.isNotEmpty && !blueprint.purpose.isBoss) {
-      Sfx.play('cleared', volume: 0.35);
+      // A glowing side stairwell gets its own, runic version.
+      final stairs = !inSideRoom && plan.room(roomIndex).optional != null;
+      Sfx.play(stairs ? 'runes' : 'cleared', volume: 0.45);
     }
     phase = RoomPhase.unlocked;
     if (RootBonus.key(rootLevel(RootKind.mana)) && blueprint.waves.isNotEmpty) {

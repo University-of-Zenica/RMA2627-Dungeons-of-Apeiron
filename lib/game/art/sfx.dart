@@ -34,6 +34,9 @@ class Sfx {
     'bossdie': 1,
     'death': 1,
     'cleared': 1,
+    'runes': 1,
+    'revive': 1,
+    'deathdenied': 1,
     'aperon': 1,
     'equip': 1,
   };
@@ -139,11 +142,25 @@ class Music {
     if (_track != null) _player?.resume().ignore();
   }
 
-  /// Room, boss and superboss themes.
-  static String roomTrack(int roomIndex) => 'room_${(roomIndex ~/ 10) % 4 + 1}';
-  static String bossTrack(int roomIndex) => 'boss_${(roomIndex ~/ 10) % 3 + 1}';
+  static const _rooms = 5, _bosses = 5, _supers = 3;
+
+  /// Side rooms (shrines, treasure, challenges) all share one calm theme.
+  static const sideTrack = 'room_side';
+
+  /// Calm rooms: a new theme every ten rooms.
+  static String roomTrack(int roomIndex) =>
+      'room_${(roomIndex ~/ 10) % _rooms + 1}';
+
+  /// Bosses fall in rooms 10, 20, 30, 40, 60...: every fifth one is a
+  /// superboss, so count only the bosses to use every theme in turn.
+  static String bossTrack(int roomIndex) {
+    final bundle = roomIndex ~/ 10;
+    return 'boss_${(bundle - (bundle + 1) ~/ 5) % _bosses + 1}';
+  }
+
+  /// Superbosses, every 50th room.
   static String superTrack(int roomIndex) =>
-      'superboss_${(roomIndex ~/ 10) % 2 + 1}';
+      'superboss_${((roomIndex ~/ 10 + 1) ~/ 5 - 1) % _supers + 1}';
 
   /// Fades over to [track] (does nothing if it is already playing).
   static void play(String track) {

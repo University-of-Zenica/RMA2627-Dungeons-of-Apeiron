@@ -25,6 +25,7 @@ import '../../../ui/gui_scale.dart';
 import '../../../ui/widgets.dart';
 import '../../settings/data/ui_settings.dart';
 import '../../settings/presentation/settings_dialog.dart';
+import 'admin_panel.dart';
 
 class GameScreen extends ConsumerStatefulWidget {
   const GameScreen({super.key, this.coop});
@@ -267,6 +268,18 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     await showSettings(context, inRun: true);
     _dialogOpen = false;
     if (mounted) _game.resumeEngine();
+  }
+
+  Future<void> _openAdmin() async {
+    if (_dialogOpen) return;
+    _dialogOpen = true;
+    if (widget.coop == null) _game.pauseEngine();
+    await showAdminPanel(context, _game);
+    _dialogOpen = false;
+    if (mounted) {
+      _game.resumeEngine();
+      setState(() {}); // the button glows while god mode is on
+    }
   }
 
   void _onCoopEnd() {
@@ -645,12 +658,11 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                     children: [
                       if (_admin) ...[
                         RoundButton(
-                          icon: UiIcon.shield,
+                          icon: UiIcon.crown,
                           size: 40,
                           glow: _game.godMode,
-                          tooltip: 'God mode',
-                          onPressed: () =>
-                              setState(() => _game.godMode = !_game.godMode),
+                          tooltip: 'Admin',
+                          onPressed: _openAdmin,
                         ),
                         const SizedBox(width: 6),
                       ],

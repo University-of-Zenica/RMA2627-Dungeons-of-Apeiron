@@ -132,8 +132,15 @@ Left: phone playtest and balance of the new skills; monster status marks are onl
 - Touched hot files: `apeiron_game.dart`, `game_screen.dart` (one line). Tests: `test/game/combat/upgrades_test.dart`, skill tree added to `app_flow_test.dart`.
 Left: phone playtest and balance (new heroes are weaker early on).
 
+## Soundtrack and admin tools (2026-12-18, Mario, branch `feat/audio-and-admin`)
+- Music: six generated room tracks in one style (`tool/audio/room_tracks.dart`, `dark_adventure.dart`), a new menu theme built on one hero motif (`gate_theme.dart`); a new room theme every ten rooms (`room_1`-`room_5`), side rooms have their own (`room_side`).
+- Boss music: eight downloaded tracks, levelled and compressed to AAC by `tool/import_music.dart` (79 MB -> 8.7 MB). Five boss and three superboss themes rotate so each is used (`Music.bossTrack`, test `music_rotation_test.dart`). Authors and licences still to fill in: `assets/audio/music/CREDITS.md`.
+- Effects: lower, darker click, level-up, revive, death denied and "The way is open" (`runes` when a side stairwell appears, else `cleared`).
+- Admin: the crown button in the dungeon opens an Admin panel: god mode, Next room, Next boss, Next superboss (`ApeironGame.skipRoom`).
+Left: credits for the boss tracks; phone playtest of the new audio.
+
 ## Who is working on what
 | Who | What | Branch |
 |---|---|---|
-| Toni | Skill tree overhaul (built, in playtest) | `feat/skill-tree-design` |
-| Mario | Music | his own branch |
+| Toni | Skill tree overhaul (built, in playtest) | merged into `main` |
+| Mario | Music, sound effects, admin tools | merged into `main` |

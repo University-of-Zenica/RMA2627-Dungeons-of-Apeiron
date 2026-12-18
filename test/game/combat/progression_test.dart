@@ -6,6 +6,7 @@ import 'package:dungeons_of_apeiron/game/combat/utility_items.dart';
 import 'package:dungeons_of_apeiron/game/components/pickup.dart';
 import 'package:dungeons_of_apeiron/game/generation/dungeon_generator.dart';
 import 'package:dungeons_of_apeiron/game/generation/seeded_random.dart';
+import 'package:dungeons_of_apeiron/game/generation/room_blueprint.dart';
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -147,6 +148,31 @@ void main() {
     leaveRoom(game);
     expect(game.inSideRoom, isFalse);
     expect(game.roomIndex, idx + 1);
+  });
+
+  testWidgets('admin skips go room by room, then to the bosses', (
+    tester,
+  ) async {
+    final game = ApeironGame(seed: 1);
+    await startGame(tester, game);
+    expect(game.roomIndex, 0);
+    // Enemies are still alive: the skip does not wait for them.
+    game.skipRoom();
+    run(game, 0.1);
+    expect(game.roomIndex, 1);
+    expect(game.phase, RoomPhase.combat);
+
+    expect(game.nextBossRoom, 9);
+    game.skipRoom(to: game.nextBossRoom);
+    run(game, 0.1);
+    expect(game.blueprint.purpose, RoomPurpose.boss);
+
+    expect(game.nextSuperbossRoom, 49);
+    game.skipRoom(to: game.nextSuperbossRoom);
+    run(game, 0.1);
+    expect(game.roomIndex, 49);
+    expect(game.blueprint.purpose, RoomPurpose.superboss);
+    expect(game.nextSuperbossRoom, 99);
   });
 
   testWidgets('a dropped item stays on the floor until the hero comes back', (

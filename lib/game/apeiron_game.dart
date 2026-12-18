@@ -2186,6 +2186,34 @@ class ApeironGame extends FlameGame with KeyboardEvents {
     _pendingRoom = plan.room(roomIndex).blueprint;
   }
 
+  /// Admin playtesting: leave the room at once, whatever is in it.
+  /// [to] jumps straight to that room; without it the run moves on as if
+  /// the exit was taken (a boss room still leads to the merchant).
+  void skipRoom({int? to}) {
+    if (isGuest || _pendingRoom != null || phase == RoomPhase.transition) {
+      return;
+    }
+    if (to == null) return _nextRoom();
+    phase = RoomPhase.transition;
+    roomIndex = to;
+    inSideRoom = inShop = false;
+    _pendingRoom = plan.room(roomIndex).blueprint;
+  }
+
+  /// The next boss (or superboss) room after the current one.
+  int get nextBossRoom => _nextWhere((p) => p.isBoss);
+
+  /// The next superboss room after the current one.
+  int get nextSuperbossRoom => _nextWhere((p) => p == RoomPurpose.superboss);
+
+  int _nextWhere(bool Function(RoomPurpose) test) {
+    var i = roomIndex + 1;
+    while (!test(DungeonGenerator.purposeFor(i))) {
+      i++;
+    }
+    return i;
+  }
+
   void _loadBlueprint(RoomBlueprint bp) {
     phase = RoomPhase.transition;
     for (final e in _roster) {

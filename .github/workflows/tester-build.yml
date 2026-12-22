@@ -1,0 +1,111 @@
+# Builds a release APK on every push to main and sends it to the playtesters
+# through Firebase App Distribution (they get an email with a download link).
+# Setup and the secrets it needs: docs/TESTER_BUILDS.md
+name: Tester build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch: # "Run workflow" button on the Actions tab
+
+concurrency:
+  group: tester-build
+  cancel-in-progress: true # a newer push replaces a build still running
+
+env:
+  FIREBASE_APP_ID: "1:498406331714:android:ecfe8519ea73f8b532a4db"
+
+jobs:
+  build-and-distribute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, for the release notes
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.7"
+          channel: stable
+          cache: true
+
+      - name: Write signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 is missing. See docs/TESTER_BUILDS.md."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/tester-release.jks
+          {
+            echo "storeFile=app/tester-release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build release APK
+        # The run number becomes the version code, so every build is newer than the last.
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Write release notes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          {
+            echo "Build #${{ github.run_number }} ($(date -u +%Y-%m-%d))"
+            echo
+            if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+              git log --no-merges --pretty='- %s' "$BEFORE..HEAD" | head -n 30
+            else
+              git log --no-merges --pretty='- %s' -n 5
+            fi
+          } > release-notes.txt
+          cat release-notes.txt
+
+      - name: Send to playtesters
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TESTER_EMAILS: ${{ secrets.TESTER_EMAILS }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$TESTER_EMAILS" ]; then
+            echo "::error::Secret FIREBASE_SERVICE_ACCOUNT or TESTER_EMAILS is missing. See docs/TESTER_BUILDS.md."
+            exit 1
+          fi
+          echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          npm install -g firebase-tools
+          firebase appdistribution:distribute build/app/outputs/flutter-apk/app-release.apk \
+            --app "$FIREBASE_APP_ID" \
+            --testers "$TESTER_EMAILS" \
+            --release-notes-file release-notes.txt
+
+      - name: Keep the APK on the run page
+        uses: actions/upload-artifact@v4
+        with:
+          name: dungeons-of-apeiron-build-${{ github.run_number }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
+
+      - name: Remove signing files
+        if: always()
+        run: rm -f android/app/tester-release.jks android/key.properties "$RUNNER_TEMP/firebase-sa.json"
